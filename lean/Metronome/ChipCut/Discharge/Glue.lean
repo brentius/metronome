@@ -2,7 +2,7 @@
 # ChipCut: the `Glue` premises (`sync`, `ctrl`, `out`, `oen`)
 
 This file discharges the four `Premises` fields that belong to the glue/output
-group (`CHIPCUT_NOTES.md` §3.4.1, fields 1, 10, 15, 16):
+group (`notes/CHIPCUT_NOTES.md` §3.4.1, fields 1, 10, 15, 16):
 
 * `sync`  — `SyncRel` after one active cycle (`SpiPins.step` against
   `Machine.syncNext`), proved unconditionally from `ChipRel.sync`;
@@ -21,7 +21,7 @@ group (`CHIPCUT_NOTES.md` §3.4.1, fields 1, 10, 15, 16):
 
 The machine's per-cycle component inputs are built inline in
 `Machine.runStep`; §1 re-derives the projections used by the premises (the
-missing pieces `CHIPCUT_NOTES.md` §3.4 names).
+missing pieces `notes/CHIPCUT_NOTES.md` §3.4 names).
 -/
 
 import Metronome.ChipCut.Proof
@@ -470,7 +470,7 @@ theorem hostClear_eq (s : State) (pin : Machine.PinIn) :
 sticky fields are `Bridge.Moves.ctrl_conflict_bridge`/`ctrl_memhaz_bridge` and
 the `CWOVR` step below.  The machine's *inputs* to the block come from the cycle's
 move fabric and from the pointer hazard; those five input equalities are named
-in `ctrl_open_move_fabric` (see `DISCHARGE_GLUE_NOTES.md`). -/
+in `ctrl_open_move_fabric` (see `notes/DISCHARGE_GLUE_NOTES.md`). -/
 
 /-- Bit `i` of `packBools n f` as the cut's `bitAt` (item `0` is the low bit). -/
 theorem gl_bitAt_packBools (n : Nat) (f : Nat → Bool) (i : Nat) :
@@ -688,7 +688,7 @@ of the machine's inline `ctrlInTrue` record is the cut's same-cycle fabric value
 * `cwovr`: the queue drop event of the `cw` premise.
 
 They are not functions of the current registers alone, so they cannot be
-derived from `ChipRel`; see `DISCHARGE_GLUE_NOTES.md`.  The carried hypothesis of
+derived from `ChipRel`; see `notes/DISCHARGE_GLUE_NOTES.md`.  The carried hypothesis of
 `premise_ctrl` is the abbreviation `ctrl_open_move_fabric`. -/
 structure CtrlMoveFabric (s : State) (m : Machine.State) (pin : Machine.PinIn) : Prop where
   hostOut : (ctrlInTrue m pin).hostOut =

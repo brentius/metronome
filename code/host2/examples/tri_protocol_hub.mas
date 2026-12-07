@@ -1,0 +1,203 @@
+; tri_protocol_hub.mas -- three protocols at once on one image: UART in, SPI out (with a
+; host-armed man-in-the-middle fault injector) and an independent Manchester beacon.
+;
+; Wires (60 MHz clock):
+;   P0  = uio_in[0]  UART receive, 120000 baud 8N1 (500 clocks per bit)          line 0
+;   O8  = uo_out[2]  SPI SCK   } mode 0, MSB first, 120 kHz (500 clocks per bit)    line 1
+;   O9  = uo_out[3]  SPI MOSI  }
+;   O10 = uo_out[4]  SPI CS_N  }
+;   O11 = uo_out[5]  Manchester beacon data, 200 kbit/s (300 clocks per cell), idle low   line 2
+;   O12 = uo_out[6]  beacon transmit enable (high for the whole frame)
+;
+; Threads: T0 UART receiver (core 0, L0.TAP2); T1 SPI controller (core 0, L1.BEAT);
+; T3 fault-injection arm (core 0, HOST.INV); T2 beacon (core 1, L2.BEAT). The three
+; threads that write R3 and HOST.OUT share core 0, so they never write in the same cycle.
+;
+; Queue: an 8-byte ring in DATA SRAM 0x000..0x007, written by stream S0 (receive mode,
+; LSB first) and rewound when it reaches LEN. R0 counts bytes produced (T0 only), R1 bytes
+; consumed (T1 only); both start at 0 from reset. A byte is accepted only while
+; R0 - R1 < 8, so a full ring drops the frame and reports 0xE3. A low stop bit drops the
+; frame and reports 0xE2. The SPI side reads slot R1 & 7 with P0 while the UART keeps
+; receiving the next bytes.
+;
+; Fault injection (MITM): the host writes a mask to HOSTIN (0x2404). T3 latches it into
+; R3. The next byte the SPI side forwards is XORed with the mask, HOST.OUT reports
+; 0xF0 | (R1 & 15), and R3 returns to 0 (one-shot). A mask of 0 is a no-op.
+;
+; Beacon: stream S1 transmits the frame at 0x040 (preamble 55 55, SFD D5, "HUB") MSB first,
+; one bit per beat, with b1 = active; tap 1 at mid-cell gives (bit, complement) half-cells.
+; After the frame the line idles low for 8 cells, S1 rewinds and the frame repeats forever.
+
+.clock 60e6
+
+; ---------------------------------------------------------------- line 0: UART receiver
+.line 0
+    baud 120000
+    taps MOD//4 MOD//2 3*MOD//4
+    preset 4*INC
+    edge P0 fall
+    pins A=P0
+    in0 maj(a0, a1, a2)
+    snap tap2
+    ctl arm
+.end
+
+; ---------------------------------------------------------------- line 1: SPI bit clock
+.line 1
+    period 500
+    taps - 250 -
+    ctl run
+.end
+
+; ---------------------------------------------------------------- line 2: Manchester beacon cells
+.line 2
+    period 300
+    taps - 150 -
+    ctl run
+.end
+
+.stream 0
+    mode rx
+    order lsb
+    start 0x000
+    len 8
+.end
+
+.stream 1
+    mode tx
+    order msb
+    start 0x040
+    len 6
+.end
+
+.data 0x040 0x55 0x55 0xD5 "HUB"
+
+.thread 0
+    core 0
+    trigger L0.TAP2
+    start rx_start
+.end
+
+.thread 1
+    core 0
+    trigger L1.BEAT
+    start spi_idle
+.end
+
+.thread 2
+    core 1
+    trigger L2.BEAT
+    start bcn
+.end
+
+.thread 3
+    core 0
+    trigger HOST.INV
+    start mitm
+.end
+
+.out O8                          ; SCK: high in the second half of an active beat
+    line 1
+    lut (seg & 1) & b1
+.end
+.out O9                          ; MOSI
+    line 1
+    lut b0
+.end
+.out O10                         ; CS_N
+    line 1
+    lut 1 if b1 == 0 else 0
+.end
+.out O11                         ; Manchester data: bit, then complement; idle low
+    line 2
+    lut b1 & (b0 ^ (seg & 1))
+.end
+.out O12                         ; beacon transmit enable
+    line 2
+    sel 1 0 0
+    lut b0
+.end
+
+.budget thread 0 cycles 64
+.budget thread 1 cycles 64
+.budget thread 2 cycles 16
+.budget thread 3 cycles 64
+
+; ================================================================ core 0
+.core 0
+; ---------------------------------------------------------------- T0: UART receiver
+; Start-bit sample must be 0, otherwise re-arm (glitch). SH1 collects the eight data bits.
+rx_start: when L.IN0   ? #2 -> L0.CTL, ZERO -> SH1.LD
+          when L.IN0   pause goto rx_start if
+rx_data:  L.IN -> SH1.SH
+          when SH1.DONE   pause goto rx_data ifnot
+rx_stop:  goto rx_good if L.IN0
+          #226 -> HOST.OUT              ; 0xE2: framing error, frame dropped
+          #2 -> L0.CTL
+          pause goto rx_start
+rx_good:  R0 -> ACC.LD                  ; ring full when produced - consumed >= 8
+          R1 -> ACC.SUB
+          #8 -> ACC.CMP
+          goto rx_full if ACC.C
+          SH1.O -> S0.RX, ZERO -> SH1.SH
+          SH1.O -> S0.RX, ZERO -> SH1.SH
+          SH1.O -> S0.RX, ZERO -> SH1.SH
+          SH1.O -> S0.RX, ZERO -> SH1.SH
+          SH1.O -> S0.RX, ZERO -> SH1.SH
+          SH1.O -> S0.RX, ZERO -> SH1.SH
+          SH1.O -> S0.RX, ZERO -> SH1.SH
+          SH1.O -> S0.RX, ZERO -> SH1.SH
+          R0 -> ACC.LD
+          #1 -> ACC.ADD
+          ACC -> R0                     ; publish: the SPI side may now read this slot
+          when S0.END ? #1 -> S0.CTL    ; wrap the ring (the slot-7 write was served already)
+          #2 -> L0.CTL
+          pause goto rx_start
+rx_full:  #227 -> HOST.OUT              ; 0xE3: ring full, frame dropped
+          #2 -> L0.CTL
+          pause goto rx_start
+
+; ---------------------------------------------------------------- T1: SPI controller + MITM
+; One burst per SCK beat. A byte is one load beat, eight data beats and one CS_N-high beat.
+spi_idle: R1 -> ACC.LD
+          R0 -> ACC.CMP
+          goto spi_addr ifnot ACC.Z
+          pause goto spi_idle
+spi_addr: #7 -> ACC.AND                 ; slot = consumed & 7 (P0.AH stays 0)
+          ACC -> P0.AL, #16 -> SH0.CFG  ; prefetch; MSB first, 8 bits
+          nop
+          nop
+          nop
+spi_chk:  goto spi_go if P0.RDY
+          pause goto spi_chk            ; data RAM busy: try again on the next beat
+spi_go:   P0.D -> ACC.LD
+          R3 -> ACC.XOR                 ; MITM: flip the armed bits (R3 = 0 passes through)
+          ACC -> SH0.LD, R3 -> ACC.LD
+          goto spi_first if ACC.Z
+          R1 -> ACC.LD                  ; report 0xF0 | slot and disarm
+          #15 -> ACC.AND
+          #240 -> ACC.OR
+          ACC -> HOST.OUT, ZERO -> R3
+spi_first: #2 -> L.SYM                  ; active (CS_N low) from the next beat
+          SH0.O -> L.DBIT, ZERO -> SH0.SH
+          R1 -> ACC.LD
+          #1 -> ACC.ADD
+          ACC -> R1, pause goto spi_send
+spi_send: goto spi_fin if SH0.DONE
+          SH0.O -> L.DBIT, ZERO -> SH0.SH, pause goto spi_send
+spi_fin:  ZERO -> L.SYM, pause goto spi_idle
+
+; ---------------------------------------------------------------- T3: arm the fault injector
+mitm:     HOST.IN -> R3, pause goto mitm
+
+; ================================================================ core 1
+.core 1
+; ---------------------------------------------------------------- T2: Manchester beacon
+bcn:      goto bcn_bit ifnot S1.END
+          ZERO -> L.SYM, #1 -> S1.CTL   ; frame done: idle, rewind S1
+          #8 -> CNT2.LO
+          ZERO -> CNT2.HI, pause
+bcn_gap:  ZERO -> CNT2.DEC, pause goto bcn_gap ifnot CNT2.Z
+          goto bcn
+bcn_bit:  #2 -> L.SYM
+          S1.BIT -> L.DBIT, ZERO -> S1.ADV, pause goto bcn

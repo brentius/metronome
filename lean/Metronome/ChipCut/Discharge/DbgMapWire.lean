@@ -18,7 +18,7 @@ the host-over-core priority per byte (SPEC_V2 §12.4/§13.1/§13.2).
 | `dbgHRSH` (host-selected byte exclusivity, `RLV`) | **false**: `dbgHRSH_false` |
 
 The six refutations have two independent causes, both recorded in
-`WIRE_DBGMAP_NOTES.md`:
+`notes/WIRE_DBGMAP_NOTES.md`:
 
 * the **cut's** `Wire.dbgCtrlIn.hEm0`/`hRlv0` are register-level
   (`hwIsSome`, true for a host write of *either* byte) while the RTL compares

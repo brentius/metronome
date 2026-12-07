@@ -1,0 +1,7 @@
+(library
+ (name hardcaml_metronome)
+ (flags
+  (:standard -w -40-41-42))
+ (libraries base stdio hardcaml)
+ (preprocess
+  (pps ppx_hardcaml)))

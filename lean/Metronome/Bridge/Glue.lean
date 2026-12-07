@@ -1898,7 +1898,7 @@ the machine's decoded fields, and each lemma reads one field back out (base-4 an
 base-16 extraction via `bv_decide`, no `native_decide`).
 
 They are proved but not yet used: the `out_bridge` assembly that needs them is a
-remaining gap (see `BRIDGE_GLUE_DEBUG_NOTES.md`, glue gaps). -/
+remaining gap (see `notes/BRIDGE_GLUE_DEBUG_NOTES.md`, glue gaps). -/
 
 /-- One config bit as a one-bit vector. -/
 def bitVec1 (b : Bool) : BitVec 1 := if b then 1 else 0

@@ -1082,6 +1082,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mutations", action="store_true", help="also check planted RTL regressions")
     parser.add_argument("--artifacts-dir", type=Path, help="new directory for proof sources and logs")
+    parser.add_argument("--jobs", type=int, default=1,
+                        help="worker processes; each runs one Yosys and one `lean -j1` at a time")
     args = parser.parse_args()
     lake, yosys = (shutil.which(tool) for tool in ("lake", "yosys"))
     if not lake or not yosys:
@@ -1103,79 +1105,157 @@ def main():
         return 1
     snapshot = {p.name: p.read_bytes() for p in (ROOT / "src").iterdir()
                 if p.suffix in (".v", ".vh")}
-    cases = ("baseline", *MUTATIONS) if args.mutations else ("baseline",)
     with tempfile.TemporaryDirectory(prefix="metronome-lean-") as tmp:
-        for case in cases:
-            verify_case(case, snapshot, lake, yosys, Path(tmp) / case, args.artifacts_dir)
-        # Latch-bank cut (bank_check.py): per-byte gate enable equivalence and the
-        # masked write contract. It costs minutes per accepted case, so it runs once
-        # on the baseline plus its own bank-specific mutants, not for every case above.
-        import bank_check
-        bank_dir = args.artifacts_dir / "bank" if args.artifacts_dir else Path(tmp) / "bank"
-        bank_dir.mkdir()
-        report = bank_check.check_bank(ROOT / "src", bank_dir, lake=lake, yosys=yosys)
-        if not report["ok"]:
-            raise RuntimeError(f"bank baseline: {report['outcome']}")
-        print(f"bank baseline: {report['outcome']} ({report['live_bytes']}/{report['bytes']} "
-              f"live bytes, {report['latch_bits']} latch bits)", flush=True)
-        if args.mutations:
-            for case, rejected, stage, _ in bank_check.run_mutations(
-                    snapshot, bank_dir, lake, yosys):
-                if not rejected:
-                    raise RuntimeError(f"{case}: bank mutant accepted")
-                print(f"{case}: rejected by latch-bank {stage.splitlines()[0]}", flush=True)
-        # Host command cut (hostcmd_check.py) and core-control cut (corectl_check.py):
-        # they discharge the host cut's free st/is_rd and the core queue's free
-        # w_cw / frz / CTRL.STICKY leaves. Each runs once on the baseline plus its
-        # own mutants, like the bank cut.
-        # Host map write decode (hostmap_check.py) and host read path
-        # (hostread_check.py) follow the same pattern.
-        import corectl_check
-        import hostcmd_check
-        import hostmap_check
-        import hostread_check
-        import spipins_check
-        import strobes_check
-        import glue_check
-        import debug_check
-        import hostpins_check
-        import core_check
-        import line_check
-        import moves_check
-        import units_check
-        import stream_check
-        import thread_check
-        import mem_check
-        for name, module, check in (("hostcmd", hostcmd_check, hostcmd_check.check_hostcmd),
-                                    ("corectl", corectl_check, corectl_check.check_corectl),
-                                    ("hostmap", hostmap_check, hostmap_check.check_hostmap),
-                                    ("hostread", hostread_check, hostread_check.check_hostread),
-                                    ("spipins", spipins_check, spipins_check.check_spipins),
-                                    ("mem", mem_check, mem_check.check_mem),
-                                    ("thread", thread_check, thread_check.check_thread),
-                                    ("stream", stream_check, stream_check.check_stream),
-                                    ("units", units_check, units_check.check_units),
-                                    ("moves", moves_check, moves_check.check_moves),
-                                    ("line", line_check, line_check.check_line),
-                                    ("core", core_check, core_check.check_core),
-                                    ("hostpins", hostpins_check, hostpins_check.check_hostpins),
-                                    ("debug", debug_check, debug_check.check_debug),
-                                    ("glue", glue_check, glue_check.check_glue),
-                                    ("strobes", strobes_check, strobes_check.check_strobes)):
-            cut_dir = args.artifacts_dir / name if args.artifacts_dir else Path(tmp) / name
-            cut_dir.mkdir()
-            report = check(ROOT / "src", cut_dir, lake=lake, yosys=yosys)
-            if not report["ok"]:
-                raise RuntimeError(f"{name} baseline: {report['outcome']}")
-            print(f"{name} baseline: {report['outcome']}", flush=True)
-            if args.mutations:
-                for case, rejected, stage, _ in module.run_mutations(
-                        snapshot, cut_dir, lake, yosys):
-                    if not rejected:
-                        raise RuntimeError(f"{case}: {name} mutant accepted")
-                    print(f"{case}: rejected by {name} {stage.splitlines()[0]}", flush=True)
+        tasks = build_tasks(args.mutations)
+        artifacts = args.artifacts_dir
+        for name, _ in CUTS:
+            (artifacts / name if artifacts else Path(tmp) / name).mkdir()
+        (artifacts / "bank" if artifacts else Path(tmp) / "bank").mkdir()
+        context = (snapshot, lake, yosys, str(artifacts) if artifacts else None, tmp,
+                   args.mutations)
+        failures = []
+        for task, ok, text in run_tasks(tasks, context, args.jobs):
+            print(text, end="", flush=True)
+            if not ok:
+                failures.append(task)
+        if failures:
+            raise RuntimeError("failed checks: " + ", ".join(":".join(t) for t in failures))
     return 0
 
+
+# --- Task scheduling --------------------------------------------------------
+#
+# Every check below is independent: each case elaborates its own copy of the
+# RTL in its own temporary directory and writes `<case>`-prefixed evidence.
+# `--jobs N` runs them in N worker processes; results are printed in the same
+# order as the sequential run, so the transcript does not depend on N.
+
+CUTS = (("hostcmd", "check_hostcmd"), ("corectl", "check_corectl"),
+        ("hostmap", "check_hostmap"), ("hostread", "check_hostread"),
+        ("spipins", "check_spipins"), ("mem", "check_mem"), ("thread", "check_thread"),
+        ("stream", "check_stream"), ("units", "check_units"), ("moves", "check_moves"),
+        ("line", "check_line"), ("core", "check_core"), ("hostpins", "check_hostpins"),
+        ("debug", "check_debug"), ("glue", "check_glue"), ("strobes", "check_strobes"))
+
+
+def _cut_module(name):
+    import importlib
+    return importlib.import_module(f"{name}_check")
+
+
+def _mutation_source(module):
+    """The name of the mutation-table function that `run_mutations` iterates over."""
+    import inspect
+    match = re.search(r"for case, transform in (\w+)\(", inspect.getsource(module.run_mutations))
+    require(match, f"{module.__name__}: cannot find the mutation table")
+    return match.group(1)
+
+
+def _mutation_cases(module):
+    table = getattr(module, _mutation_source(module))()
+    return list(table) if isinstance(table, dict) else [case for case, _ in table]
+
+
+def build_tasks(mutations):
+    """All checks, in the order of the sequential run."""
+    tasks = [("case", "baseline")]
+    if mutations:
+        tasks += [("case", case) for case in MUTATIONS]
+    tasks.append(("bank", "bank"))
+    for name, _ in CUTS:
+        tasks.append(("cut", name))
+        if mutations:
+            tasks += [("mutant", name, case) for case in _mutation_cases(_cut_module(name))]
+    return tasks
+
+
+def _run_cut_mutant(module, name, only, snapshot, cut_dir, lake, yosys):
+    """Run one planted mutant through the cut's own `run_mutations`."""
+    source = _mutation_source(module)
+    table = getattr(module, source)
+
+    def one(*a, **k):
+        full = table(*a, **k)
+        if isinstance(full, dict):
+            return {only: full[only]}
+        return [(c, t) for c, t in full if c == only]
+
+    setattr(module, source, one)
+    try:
+        records = module.run_mutations(snapshot, cut_dir, lake, yosys)
+    finally:
+        setattr(module, source, table)
+    require(len(records) == 1, f"{name}/{only}: expected one mutant record")
+    case, rejected, stage, _ = records[0]
+    if not rejected:
+        raise RuntimeError(f"{case}: {name} mutant accepted")
+    print(f"{case}: rejected by {name} {stage.splitlines()[0]}")
+
+
+def run_task(task, context):
+    """Run one check; return `(task, ok, transcript)`. Failures are reported, not raised."""
+    import contextlib
+    import io
+    import traceback
+    snapshot, lake, yosys, artifacts, tmp, mutations = context
+    artifacts = Path(artifacts) if artifacts else None
+    out = io.StringIO()
+    ok = True
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            kind = task[0]
+            if kind == "case":
+                verify_case(task[1], snapshot, lake, yosys, Path(tmp) / task[1], artifacts)
+            elif kind == "bank":
+                # Latch-bank cut: per-byte gate enable equivalence and the masked
+                # write contract, on the baseline plus its own mutants.
+                import bank_check
+                bank_dir = artifacts / "bank" if artifacts else Path(tmp) / "bank"
+                report = bank_check.check_bank(ROOT / "src", bank_dir, lake=lake, yosys=yosys)
+                if not report["ok"]:
+                    raise RuntimeError(f"bank baseline: {report['outcome']}")
+                print(f"bank baseline: {report['outcome']} ({report['live_bytes']}/"
+                      f"{report['bytes']} live bytes, {report['latch_bits']} latch bits)")
+                if mutations:
+                    for case, rejected, stage, _ in bank_check.run_mutations(
+                            snapshot, bank_dir, lake, yosys):
+                        if not rejected:
+                            raise RuntimeError(f"{case}: bank mutant accepted")
+                        print(f"{case}: rejected by latch-bank {stage.splitlines()[0]}")
+            else:
+                name = task[1]
+                module = _cut_module(name)
+                cut_dir = artifacts / name if artifacts else Path(tmp) / name
+                if kind == "cut":
+                    report = getattr(module, dict(CUTS)[name])(
+                        ROOT / "src", cut_dir, lake=lake, yosys=yosys)
+                    if not report["ok"]:
+                        raise RuntimeError(f"{name} baseline: {report['outcome']}")
+                    print(f"{name} baseline: {report['outcome']}")
+                else:
+                    _run_cut_mutant(module, name, task[2], snapshot, cut_dir, lake, yosys)
+    except BaseException as exc:  # recorded; the run then fails
+        ok = False
+        out.write(f"FAILED {':'.join(task)}: {exc}\n{traceback.format_exc()}")
+    return task, ok, out.getvalue()
+
+
+def _init_worker():
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+
+
+def run_tasks(tasks, context, jobs):
+    """Yield task results in task order, running up to `jobs` at once."""
+    if jobs <= 1:
+        for task in tasks:
+            yield run_task(task, context)
+        return
+    from concurrent.futures import ProcessPoolExecutor
+    with ProcessPoolExecutor(max_workers=jobs, initializer=_init_worker) as pool:
+        futures = [pool.submit(run_task, task, context) for task in tasks]
+        for future in futures:
+            yield future.result()
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")

@@ -27,15 +27,15 @@ COMPILE = [
     ("dmx512", "fixture", "dmx=P1", {}, ("E-UNSUPPORTED", "receive of symbol 'brk' as a grammar terminal")),
     ("wiegand26", "reader", "d0=O8 d1=O9", {"rate_hz": 20000}, None),
     ("wiegand26", "panel", "d0=P1 d1=P2", {}, ("E-UNSUPPORTED", "checking parity field 'po' is not compiled")),
-    ("hdlc", "sender", "clk=O8 d=O9", {}, ("E-UNSUPPORTED", "stuff")),  # refused since 2026-11-16 (was a silent miscompile)
-    ("hdlc", "receiver", "clk=P1 d=P2", {"follow_period": 240}, ("E-UNSUPPORTED", "stuff")),  # stuffing refusal now precedes the follower-template refusal
-    ("onewire", "master", "dq=P0/O0", {}, ("E-UNSUPPORTED", "most significant bit first")),
-    ("onewire", "device", "dq=P0/O0", {}, ("E-UNSUPPORTED", "most significant bit first")),
-    ("swd", "host", "swclk=O8 swdio=P0/O0", {}, ("E-UNSUPPORTED", "parity fields are not compiled")),
-    ("swd", "target", "swclk=P1 swdio=P0/O0", {"follow_period": 240}, ("E-UNSUPPORTED", "parity fields are not compiled")),
-    ("mdio", "sta", "mdc=O8 mdio=P0/O0", {}, ("E-UNSUPPORTED", "START REQUEST")),
+    ("hdlc", "sender", "clk=O8 d=O9", {}, None),
+    ("hdlc", "receiver", "clk=P1 d=P2", {"follow_period": 240}, ("E-UNSUPPORTED", "stuff")),
+    ("onewire", "master", "dq=P0/O0", {}, None),
+    ("onewire", "device", "dq=P0/O0", {}, ("E-UNSUPPORTED", "START REQUEST")),
+    ("swd", "host", "swclk=O8 swdio=P0/O0", {}, None),
+    ("swd", "target", "swclk=P1 swdio=P0/O0", {"follow_period": 240}, ("E-UNSUPPORTED", "START REQUEST")),
+    ("mdio", "sta", "mdc=O8 mdio=P0/O0", {}, None),
     ("mdio", "phy", "mdc=P1 mdio=P0/O0", {"follow_period": 240}, ("E-UNSUPPORTED", "START REQUEST")),
-    ("jtag", "probe", "tck=O8 tms=O9 tdi=O10 tdo=P0", {}, ("E-UNSUPPORTED", "'dup' in a sender frame")),
+    ("jtag", "probe", "tck=O8 tms=O9 tdi=O10 tdo=P0", {}, None),
     ("jtag", "device", "tck=P1 tms=P2 tdi=P3 tdo=O8", {"follow_period": 240}, ("E-UNSUPPORTED", "follower template")),
     ("spi_mode0", "controller", "sck=O8 cs_n=O9 mosi=O10 miso=P1", {}, None),
     ("spi_mode0", "peripheral", "sck=P0 mosi=P1 cs_n=P2 miso=O8", {}, None),
@@ -105,9 +105,15 @@ grammar
 """
 
 
-def test_compiled_sender_refuses_differential_coding():
-    """scorec refuses `differential` with E-UNSUPPORTED (2026-11-16) instead of silently sending plain NRZ."""
+@pytest.mark.parametrize("value", [0, 1, 0x3E, 0x55, 0x7E, 0xB6, 0xFF])
+def test_compiled_sender_transmits_differential_coding(value):
+    from test_compiled_gaps import run_model
+
+    assert run_model("nrzi", (value,))["data"] == value
+
+
+def test_receiver_still_refuses_differential_coding():
     import scorec
     with pytest.raises(scorec.CompileError) as e:
-        scorec.compile_score(NRZI, "sender", "tx=O8")
+        scorec.compile_score(NRZI, "receiver", "tx=P0")
     assert e.value.code == "E-UNSUPPORTED" and "differential" in str(e.value)

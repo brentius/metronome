@@ -53,6 +53,7 @@ def main():
     sys.path[:0]=[str(repo/'code/tests/protocol_campaign'),str(repo/'code/tests/lockstep_v2'),
                   str(repo/'code/flow/runpod'),str(repo/'sim/reference')]
     import campaign
+    from extension_cases import EXTENDED_CASES
     from cocotb_tools.runner import get_runner
     from rtl_sources import SRC,rtl_files
     names=list(campaign.ALL_CASES)
@@ -60,11 +61,15 @@ def main():
     unknown=set(cases)-set(names)
     if unknown: ap.error(f'unknown cases {sorted(unknown)}; choose {names}')
     if not cases or len(cases)!=len(set(cases)): ap.error('cases must be nonempty and unique')
+    case_inputs = [path for name in cases if name in EXTENDED_CASES
+                   for path in EXTENDED_CASES[name].iterdir() if path.suffix in {'.py', '.md'}]
+    inputs = [*(repo/'code/tests/protocol_campaign').glob('*.py'),
+              repo/'code/tests/protocol_campaign/cases/__init__.py', *case_inputs]
     out.mkdir(parents=True); build=out/'build'; build.mkdir()
     metadata={'started_utc':datetime.now(timezone.utc).isoformat(),'mode':'sdf' if a.sdf else 'gates' if a.netlist else 'rtl',
               'clock_period_ps':16667,'sampling_after_rise_ps':8000,'cases':cases,'runs':[],
               'base_revision':a.base_revision,'command_line':sys.argv,
-              'input_hashes':{str(p.relative_to(repo)):sha(p) for p in (repo/'code/tests/protocol_campaign').glob('*.py')},
+              'input_hashes':{p.relative_to(repo).as_posix():sha(p) for p in sorted(inputs)},
               'sdf_limitations':[]}
     manifest=out/'manifest.json'
     save(manifest,metadata)

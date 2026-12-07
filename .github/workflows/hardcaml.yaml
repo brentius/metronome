@@ -1,0 +1,116 @@
+name: hardcaml
+# Hardcaml twin of src/md2_line.v (code/hardcaml): build and Cyclesim tests, Verilog emission, formal
+# equivalence against the hand-written RTL (Yosys equiv_* and EQY) with negative controls, and the
+# Score_dsl outputs checked by the Python score reference (code/score).
+on:
+  push:
+    paths:
+      - 'code/hardcaml/**'
+      - 'code/score/**'
+      - 'src/md2_line.v'
+      - 'src/md2_map.vh'
+      - '.github/workflows/hardcaml.yaml'
+  pull_request:
+    paths:
+      - 'code/hardcaml/**'
+      - 'code/score/**'
+      - 'src/md2_line.v'
+      - 'src/md2_map.vh'
+      - '.github/workflows/hardcaml.yaml'
+  workflow_dispatch:
+
+jobs:
+  # The equivalence harness itself, without OCaml: src/md2_line.v against a renamed copy of itself and
+  # against the hand-transcribed proxy of lib/md2_line.ml; every mutant must be rejected.
+  harness:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: YosysHQ/setup-oss-cad-suite@v3
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Directed Cyclesim scenarios replayed on the gold RTL (Icarus)
+        run: |
+          mkdir -p harness-logs
+          iverilog -g2012 -I src -o directed_tb.vvp code/hardcaml/test/rtl/directed_tb.v src/md2_line.v
+          vvp -n directed_tb.vvp | tee harness-logs/directed_tb.log
+          grep -qx PASS harness-logs/directed_tb.log
+
+      - name: Harness smoke check (self, Yosys + EQY)
+        working-directory: code/hardcaml/equiv
+        run: python run_equiv.py --self --eqy --eqy-negative --log-dir ../../../harness-logs
+
+      - name: Proxy of lib/md2_line.ml (Yosys + EQY)
+        working-directory: code/hardcaml/equiv
+        run: python run_equiv.py --proxy --eqy --log-dir ../../../harness-logs
+
+      - name: Score goldens against code/score
+        run: python code/hardcaml/scores/check_scores.py code/hardcaml/scores
+
+      - uses: actions/upload-artifact@v7
+        if: success() || failure()
+        with:
+          name: hardcaml-harness-logs
+          path: harness-logs/
+
+  hardcaml:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: code/hardcaml
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: '5.2'
+
+      - name: Install OCaml dependencies
+        run: opam install ./hardcaml_metronome.opam --deps-only --with-test --yes
+
+      - name: Build
+        run: opam exec -- dune build
+
+      - name: Cyclesim and Score_dsl tests
+        run: opam exec -- dune runtest --force
+
+      - name: Emit Verilog and scores
+        run: |
+          mkdir -p equiv/emitted scores/out
+          opam exec -- dune exec bin/emit_verilog.exe > equiv/emitted/md2_line_hc.v
+          opam exec -- dune exec bin/emit_scores.exe -- scores/out
+          head -40 equiv/emitted/md2_line_hc.v
+          # equiv_make pairs the internal registers by name: warn early if Hardcaml renamed one
+          for r in sc first w sn rem; do
+            grep -Eq "^\s*reg\b.*\b${r}\s*(=.*)?;" equiv/emitted/md2_line_hc.v || echo "::warning::register ${r} not declared under its own name in md2_line_hc.v"
+          done
+
+      - name: Rendered scores equal the goldens
+        run: diff -ru --exclude='*.py' --exclude=out --exclude=__pycache__ scores/out scores
+
+      - uses: YosysHQ/setup-oss-cad-suite@v3
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - name: Equivalence src/md2_line.v == Hardcaml (Yosys + EQY, with mutants)
+        working-directory: code/hardcaml/equiv
+        run: python run_equiv.py --gate emitted/md2_line_hc.v --eqy --log-dir ../../../hardcaml-logs
+
+      - name: Rendered scores parse, check and match code/score/lib
+        working-directory: .
+        run: python code/hardcaml/scores/check_scores.py code/hardcaml/scores/out
+
+      - uses: actions/upload-artifact@v7
+        if: success() || failure()
+        with:
+          name: hardcaml-equivalence
+          path: |
+            code/hardcaml/equiv/emitted/
+            code/hardcaml/scores/out/
+            hardcaml-logs/

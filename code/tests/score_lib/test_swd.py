@@ -1,5 +1,4 @@
-"""ARM SWD: request parity, ACK (OK / WAIT / FAULT), both turnarounds and the data parity, at the codec level against an
-independent ADIv5 packet decoder; every byte value in the data word; scorec refuses the shared bus."""
+"""ARM SWD codec and compiled host against an independent ADIv5 packet decoder."""
 import random
 
 import indep_more as ind
@@ -88,8 +87,17 @@ def test_wrong_data_parity_is_seen_by_the_independent_decoder():
     assert t["errors"] == ["data parity"] and t["data"] == 1
 
 
-def test_compiler_refuses_parity_on_the_bus_template():
-    import scorec
-    with pytest.raises(scorec.CompileError) as e:
-        scorec.compile_score(SRC, "host", "swclk=O8 swdio=P0/O0")
-    assert e.value.code == "E-UNSUPPORTED" and "parity" in str(e.value)
+@pytest.mark.parametrize("ack", [OK, WAIT, FAULT])
+def test_compiled_host_branches_on_captured_ack(ack):
+    from test_compiled_gaps import run_model
+
+    for rnw in (0, 1):
+        for apndp in (0, 1):
+            for addr in range(4):
+                run_model("swd", (apndp, rnw, addr, ack, 0xDEADBEEF ^ (addr << 20) ^ rnw))
+
+
+def test_compiled_host_latches_bad_read_parity():
+    from test_compiled_gaps import run_model
+
+    run_model("swd", (0, 1, 1, OK, 0x12345678), bad=True)

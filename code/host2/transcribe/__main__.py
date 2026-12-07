@@ -2,6 +2,7 @@
         python -m transcribe crc FRAMES.txt [--len W]
         python -m transcribe demo-image IMAGE.json [--reply BYTE]
         python -m transcribe crc-image FRAMES.txt IMAGE.json --reply-hex HEX
+        python -m transcribe manchester-image IMAGE.json --reply BYTE
 TRACE.txt: a string of 0/1 characters (whitespace ignored), one per sample. FRAMES.txt: one hex frame per line."""
 import argparse
 import sys
@@ -28,6 +29,9 @@ def main(argv=None):
     crc_demo.add_argument("frames", metavar="FRAMES.txt")
     crc_demo.add_argument("file", metavar="IMAGE.json")
     crc_demo.add_argument("--reply-hex", type=bytes.fromhex, required=True)
+    manchester_demo = sub.add_parser("manchester-image", help="export the on-chip Manchester learning demo")
+    manchester_demo.add_argument("file", metavar="IMAGE.json")
+    manchester_demo.add_argument("--reply", type=lambda value: int(value, 0), metavar="BYTE", required=True)
     a = ap.parse_args(argv)
     if a.cmd == "demo-image":
         from metronome2_tools.asm import assemble_text
@@ -37,6 +41,18 @@ def main(argv=None):
 
         try:
             program = assemble_text(source(framing=True, transmit=True, reply=a.reply), name="resident UART demo")
+            write_image(build_image(program), a.file)
+        except (OSError, ValueError) as e:
+            ap.error(str(e))
+        return 0
+    if a.cmd == "manchester-image":
+        from metronome2_tools.asm import assemble_text
+        from metronome2_tools.image import build_image, write_image
+
+        from .fw_manchester import source
+
+        try:
+            program = assemble_text(source(a.reply), name="Manchester learning demo")
             write_image(build_image(program), a.file)
         except (OSError, ValueError) as e:
             ap.error(str(e))

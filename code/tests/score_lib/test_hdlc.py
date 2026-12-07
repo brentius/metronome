@@ -1,5 +1,4 @@
-"""HDLC: codec level (flags, zero insertion, FCS-16) over every byte value, read by an independent flag/unstuff/FCS
-decoder; the compiled sender on the cycle model, which exposes two scorec gaps (stuffing ignored by the sender template)."""
+"""HDLC codec and compiled sender against an independent flag, unstuffing and FCS checker."""
 import indep_more as ind
 import pytest
 from libharness import *
@@ -82,11 +81,19 @@ def test_data_ending_in_five_ones_is_stuffed_before_the_closing_flag():
     assert errors == [] and len(frames) == 1 and frames[0][0] == bytes([1, 2, 0, 0, 0, 0])
 
 
-def test_compiled_sender_refuses_stuffing():
-    """scorec refuses `stuff` with E-UNSUPPORTED (2026-11-16) instead of silently sending unstuffed NRZ. Before the
-    refusal, the compiled sender's flags, bit order and FCS matched the independent decoder for payloads with no run of
-    five ones; stuffing itself has never been compiled."""
-    import scorec
-    with pytest.raises(scorec.CompileError) as e:
-        scorec.compile_score(SRC, "sender", "clk=O8 d=O9")
-    assert e.value.code == "E-UNSUPPORTED" and "stuff" in str(e.value)
+@pytest.mark.parametrize("value", [0, 0x1F, 0x3E, 0x7E, 0xFF])
+def test_compiled_sender_stuffs_across_fields_and_fcs(value):
+    from test_compiled_gaps import run_model
+
+    payload = (value,) * 6
+    trace = Codec(parse(SRC)).encode_all(frame_events(value, value, payload[2:])).bus
+    assert ind.hdlc_bits(trace["clk"], trace["d"]) == ind.hdlc_encode(bytes(payload), stuff_tail=False)
+    run_model("hdlc", payload)
+
+
+def test_compiled_sender_preserves_g6_lazy_stuffing():
+    from test_compiled_gaps import run_model
+
+    payload = next((v,) * 6 for v in range(256) if
+                   ind.hdlc_encode(bytes([v]) * 6) != ind.hdlc_encode(bytes([v]) * 6, stuff_tail=False))
+    assert run_model("hdlc", payload)["g6"]

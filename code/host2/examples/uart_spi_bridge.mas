@@ -1,0 +1,211 @@
+; uart_spi_bridge.mas -- bounded UART-to-SPI forwarding bridge with a DATA SRAM queue.
+;
+; Peer bytes enter on P0 = uio_in[0] as 120000 baud 8N1 (line 0, edge-started, 3x majority
+; sampling) and leave on independent SPI outputs as mode-0 MSB-first frames:
+;     O8 = uo_out[2] = SCK, O9 = uo_out[3] = MOSI, O10 = uo_out[4] = CS_N.
+; Line 1 is a free-running 120 kHz SPI bit clock (period 500 cycles at 60 MHz).
+;
+; Buffer: stream S0 receives the eight data bits of each good frame into DATA SRAM bytes
+; 0x000..0x003 (LEN = 4).  This is a bounded, one-shot four-byte queue.  After a byte is
+; committed to S0 the receiver sets one *set-only* readiness flag, F4 then F3 then F2 then F1
+; (flag number = the live CNT0 free-slot count, initialised to 4 on the first start edge).
+; The SPI side reads published bytes with pointer P0 and never writes FLAGS, so the only
+; writer of the flag register is core 0.  A fifth good frame sees S0.END, sets F6, drops the
+; frame and reports 0xE3 in HOST.OUT.  A bad stop bit sets F5 and reports 0xE2.  A good frame
+; never touches HOST.OUT.
+;
+; Line 1 timing: every beat is one SCK period.  Tap 1 at phase 250 splits it into a low half
+; and a high half, so SCK = (seg & 1) & active rises at mid-beat.  Symbol bit 1 is "active"
+; (CS_N = !active) and symbol bit 0 is the data bit.  A byte takes one preload beat (no clock,
+; stages active + the first data bit), eight clock beats, then one deactivation beat.
+;
+; Rates: UART frame = 10 * 500 = 5000 cycles; SPI byte = 8 * 500 = 4000 cycles.  The SPI side
+; is therefore faster than the UART side, so with back-to-back frames the next UART frame is
+; already being received while the previous byte is clocked out (overlap). The queue holds
+; the first four accepted bytes for readback until reset. Both periods are exact integer cycles.
+;
+; Host readout: HOST.OUT (0x2405) / HOSTSTAT (0x2406) carry only error reports; the queue
+; itself is visible at DATA_BASE 0x1000..0x1003.  The program is loaded over the normal SPI
+; host link (image.py); no pins are dedicated to it.
+
+.clock 60e6
+
+; ---------------------------------------------------------------- line 0: UART receiver
+.line 0
+    baud 120000                ; exact 1/500 at 60 MHz; 500 cycles per bit
+    taps MOD//4 MOD//2 3*MOD//4 ; sample at 25%, 50%, 75% of the bit
+    preset 4*INC               ; synchroniser and edge-detect latency (estimated, as uart_rx.mas)
+    edge P0 fall               ; the falling start edge starts and aligns the line
+    pins A=P0
+    in0 maj(a0, a1, a2)        ; 2-of-3 majority vote per bit
+    snap tap2                  ; snapshot when all three samples are in
+    ctl arm                    ; armed, not running: waits for the start edge
+.end
+
+; ---------------------------------------------------------------- line 1: SPI bit clock
+.line 1
+    period 500                 ; 120 kHz SCK
+    taps - 250 -               ; tap 1 at half a period; tap 0 and tap 2 disabled
+    ctl run
+.end
+
+; ---------------------------------------------------------------- bounded receive queue
+.stream 0
+    mode rx
+    order lsb                  ; UART data is least-significant bit first
+    start 0x000
+    len 4                      ; four-byte one-shot queue in DATA SRAM
+.end
+
+.thread 0
+    core 0
+    trigger L0.TAP2
+    start s_start
+.end
+
+.thread 1
+    core 1
+    trigger L1.BEAT
+    start wait0
+.end
+
+; ---------------------------------------------------------------- SPI output pins
+.out O8                         ; SCK: low in the first half, high in the second half, only while active
+    line 1
+    lut (seg & 1) & b1
+.end
+.out O9                         ; MOSI: data bit 0 of the committed symbol
+    line 1
+    lut b0
+.end
+.out O10                        ; CS_N: active low while symbol bit 1 is set
+    line 1
+    lut 1 if b1 == 0 else 0
+.end
+
+.budget thread 0 cycles 64
+.budget thread 1 cycles 64
+
+; ---------------------------------------------------------------- UART receiver (core 0)
+.core 0
+; One-time receiver initialisation on the first start edge: four free SRAM slots, F7 marks
+; "initialised".  Then the start-bit sample must be 0; a 1 is a glitch (re-arm and stay here).
+; Always preload SH1 so its counter is 8 before the data bits arrive.
+s_start: goto inited if F7
+         #4 -> CNT0.LO                ; free-slot count; flag number published = this value
+         #7 -> FLAGS.SET              ; F7: initialised
+inited:  when L.IN0   ? #2 -> L0.CTL, ZERO -> SH1.LD
+         when L.IN0   pause goto s_start if
+
+; Shift the eight data bits in LSB-first.
+data:    L.IN -> SH1.SH
+         when SH1.DONE   pause goto data ifnot
+
+; Stop-bit sample.  A high stop bit is a good frame; a low one is a framing error.
+stop:    goto good if L.IN0
+         #5 -> FLAGS.SET              ; F5: framing error
+         #226 -> HOST.OUT             ; report 0xE2
+         #2 -> L0.CTL                 ; re-arm for the next start edge
+         pause goto s_start
+
+; A good frame: if the SRAM queue is full, drop it and report; otherwise push its eight bits
+; into S0 (which assembles and commits the byte), then publish it with a set-only flag.
+good:    goto ovf if S0.END
+         SH1.O -> S0.RX, ZERO -> SH1.SH
+         SH1.O -> S0.RX, ZERO -> SH1.SH
+         SH1.O -> S0.RX, ZERO -> SH1.SH
+         SH1.O -> S0.RX, ZERO -> SH1.SH
+         SH1.O -> S0.RX, ZERO -> SH1.SH
+         SH1.O -> S0.RX, ZERO -> SH1.SH
+         SH1.O -> S0.RX, ZERO -> SH1.SH
+         SH1.O -> S0.RX, ZERO -> SH1.SH
+         CNT0.LO -> FLAGS.SET         ; F4, F3, F2, F1 for bytes 0..3
+         ZERO -> CNT0.DEC
+         #2 -> L0.CTL
+         pause goto s_start
+
+ovf:     #6 -> FLAGS.SET              ; F6: SRAM queue full / frame dropped
+         #227 -> HOST.OUT             ; report 0xE3
+         #2 -> L0.CTL
+         pause goto s_start
+
+; ---------------------------------------------------------------- SPI shifter (core 1)
+; One burst per beat.  wait0..wait3 are the four one-shot queue positions.  Each slot burst
+; sets P0 to the published SRAM byte, waits for the prefetch, configures SH0 MSB-first, stages
+; active + bit 0, and consumes the first bit.  sendN stages bits 1..7 and then finN raises CS_N
+; and moves to the next queue position.  After the fourth byte the thread stops itself.
+.core 1
+wait0:   goto s0 if F4
+         pause goto wait0
+
+s0:      ZERO -> P0.AL                ; SRAM byte 0 (high address bits stay 0)
+         #16 -> SH0.CFG               ; length 8, MSB first (CFG settles before LD)
+         nop
+         nop
+         nop
+         P0.D -> SH0.LD
+         #2 -> L.SYM                  ; bit 1 = active (CS_N low); data bit follows
+         SH0.O -> L.DBIT, ZERO -> SH0.SH
+         pause goto send0
+send0:   goto fin0 if SH0.DONE
+         SH0.O -> L.DBIT, ZERO -> SH0.SH
+         pause goto send0
+fin0:    #0 -> L.SYM
+         pause goto wait1
+
+wait1:   goto s1 if F3
+         pause goto wait1
+
+s1:      #1 -> P0.AL                  ; SRAM byte 1
+         #16 -> SH0.CFG
+         nop
+         nop
+         nop
+         P0.D -> SH0.LD
+         #2 -> L.SYM
+         SH0.O -> L.DBIT, ZERO -> SH0.SH
+         pause goto send1
+send1:   goto fin1 if SH0.DONE
+         SH0.O -> L.DBIT, ZERO -> SH0.SH
+         pause goto send1
+fin1:    #0 -> L.SYM
+         pause goto wait2
+
+wait2:   goto s2 if F2
+         pause goto wait2
+
+s2:      #2 -> P0.AL                  ; SRAM byte 2
+         #16 -> SH0.CFG
+         nop
+         nop
+         nop
+         P0.D -> SH0.LD
+         #2 -> L.SYM
+         SH0.O -> L.DBIT, ZERO -> SH0.SH
+         pause goto send2
+send2:   goto fin2 if SH0.DONE
+         SH0.O -> L.DBIT, ZERO -> SH0.SH
+         pause goto send2
+fin2:    #0 -> L.SYM
+         pause goto wait3
+
+wait3:   goto s3 if F1
+         pause goto wait3
+
+s3:      #3 -> P0.AL                  ; SRAM byte 3
+         #16 -> SH0.CFG
+         nop
+         nop
+         nop
+         P0.D -> SH0.LD
+         #2 -> L.SYM
+         SH0.O -> L.DBIT, ZERO -> SH0.SH
+         pause goto send3
+send3:   goto fin3 if SH0.DONE
+         SH0.O -> L.DBIT, ZERO -> SH0.SH
+         pause goto send3
+fin3:    #0 -> L.SYM
+         pause goto done
+
+done:    ZERO -> L.SYM, ZERO -> T.STOP
+         pause goto done

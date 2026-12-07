@@ -10,6 +10,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+from extension_cases import EXTENDED_CASES, load
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path[:0] = [str(ROOT / "code/tests/lockstep_v2"), str(ROOT / "sim/reference")]
@@ -123,12 +125,13 @@ def jtag() -> Case:
 
 
 def swd() -> Case:
-    # SWCLK/SWDIO on O0/O1, request 0xA. Host drives the request push-pull then
-    # releases SWDIO after its park bit for four turnaround clocks. O3 mirrors OE.
+    # SWCLK/SWDIO on O0/O1, request 0xA. Host drives four idle clocks (SWDIO=0),
+    # the request push-pull, then releases SWDIO after its park bit for four
+    # turnaround clocks. O3 mirrors OE.
     f = [1, 1, 0, 1, 0]
     req = [1, *f[1:], sum(f[1:]) & 1, 0, 1] + [1] * 4
     cells = []
-    for i, b in enumerate([1] * 4 + req):
+    for i, b in enumerate([0] * 4 + req):
         drive = int(i < 12)  # idle + request through park; release during four turnaround clocks
         marker = drive << 3
         cells += [(0 << 0) | (b << 1) | marker, (1 << 0) | (b << 1) | marker]
@@ -169,8 +172,8 @@ def can() -> Case:
             prev ^= 1
             stuffed.append(prev)
             run = 1
-    return Case("can", 120, tuple(stuffed + [1] * 10),
-                "CAN classic 500 kbit/s, 123/DLC1/A5, CRC15/stuffing/NACK/EOF; bus abstraction", od_mask=1)
+    return Case("can", 120, tuple([1] * 4 + stuffed + [1] * 10),
+                "CAN classic 500 kbit/s, idle/123/DLC1/A5/CRC15/stuffing/NACK/EOF; bus abstraction", od_mask=1)
 
 
 def custom_hdlc() -> Case:
@@ -228,8 +231,19 @@ def lut(fn):
     return sum((fn(i) & 1) << i for i in range(32))
 
 
+def get_case(name: str) -> Case:
+    if name in CASES:
+        return CASES[name]
+    case = load(name, "encode").build_case()
+    if case.name != name or not 2 <= len(case.cells) <= 240:
+        raise ValueError(f"{name}: invalid case name or program length (expected 2 to 240 cells)")
+    if not 12 <= case.period <= 0xFFFF or any(not 0 <= cell < 16 for cell in case.cells):
+        raise ValueError(f"{name}: invalid chip-cycle period or four-pin symbol")
+    return case
+
+
 def build(name: str):
-    c = CASES[name]
+    c = get_case(name)
     s = base.Scn("proto_" + name)
     s.proto = c
     s.reset()
@@ -297,19 +311,25 @@ def build(name: str):
         "oe_mask": 0x0F,
         "pullups": c.od_mask | (0x02 if c.oe_override else 0),
         "pins_mask": 0x0F,
-        "warning_assert": {"tapmiss": 0, "late": 0, "overrun": 0, "starved": 0},
+        "warning_assert": {"tapmiss": 0, "late": 0, "overrun": 0, "starved": 0, "cwovr": 0},
     }
-    # Include runtime warning/status register reads in the pin trace for actual
-    # RTL and gate-level comparison; exclude them from the protocol capture window.
-    s.readback_all()
+    # Capture the warning status on the actual MISO pin after the wire window.
+    # The original vectors retain their full runtime-register readback.
+    if name in CASES:
+        s.readback_all()
+    else:
+        errsum, width = base.reg_addr("CTRL", 0, "ERRSUM")
+        s.read(errsum, width)
     return s
 
 
-ALL_CASES = list(CASES)
+if duplicate_names := CASES.keys() & EXTENDED_CASES.keys():
+    raise ValueError(f"extended cases duplicate existing protocol names: {sorted(duplicate_names)}")
+ALL_CASES = [*CASES, *EXTENDED_CASES]
 
 
 def validate_case(name: str, words: list[int]) -> None:
-    """Independent pin-vector oracle, used by the simulator and negative self-check."""
+    """Compare wire cells against the generated pin-vector expectation."""
     expected = build(name).campaign["expected_words"]
     if len(words) != len(expected):
         raise AssertionError(f"{name}: {len(words)} words, expected {len(expected)}")

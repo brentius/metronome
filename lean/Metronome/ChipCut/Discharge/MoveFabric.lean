@@ -545,7 +545,7 @@ structure MoveBus (s : State) (m : Machine.State) (pin : Machine.PinIn) : Prop w
   thread : ∀ q, q < 6 → (machMove s m pin q).thread =
     (Core.slice (mvXt s) (3 * (q / 3)) 3).toNat
   /-- the cut-side packing `mvGrp = DG_MAP mvDst` (`dgTable` of the slot's
-  destination); see `WIRE_MOVEFABRIC_NOTES.md` -/
+  destination); see `notes/WIRE_MOVEFABRIC_NOTES.md` -/
   grp : ∀ q, q < 6 →
     ((Moves.bundleOf (mvEn s pin) (mvGrp s pin) (mvDst s pin) (mvDat s pin)
       (mvXl s) (mvXt s)).get q).group =

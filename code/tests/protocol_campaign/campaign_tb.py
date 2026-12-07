@@ -13,7 +13,7 @@ REPO = Path(os.environ['CAMPAIGN_REPO'])
 sys.path[:0] = [str(REPO/'code/tests/protocol_campaign'), str(REPO/'code/tests/lockstep_v2'),
                str(REPO/'sim/reference')]
 import campaign
-from protocol_decode import validate as decode_protocol
+from protocol_decode import validate as decode_protocol, verify_decoder_negative_control
 from metronome2.chip import Chip
 
 
@@ -126,17 +126,14 @@ async def protocol(dut):
     else:
         negative_rejected = False
     assert negative_rejected, f'{name}: corrupt-pin negative control was not rejected'
-    if hasattr(campaign,'validate_case'):
-        actual_words = [trace[offset+i*period+period//2] for i in range(len(words))]
-        campaign.validate_case(name,actual_words)
-    else:
-        actual_words = [trace[offset+i*period+period//2] for i in range(len(words))]
+    actual_words = [trace[offset+i*period+period//2] for i in range(len(words))]
     decoded = decode_protocol(name,actual_words)
+    decoder_negative_rejected = verify_decoder_negative_control(name, actual_words)
     warnings = {'tapmiss':sum(line.TAPMISS for line in model.lines),
                 'late':sum(thread.LATE for thread in model.threads),
                 'overrun':sum(thread.OVR for thread in model.threads),
                 'starved':sum(stream.STARVED for stream in model.mem.streams),
-                'conflict':model.ctrl.CONFLICT,'memory_hazard':model.ctrl.MEMHAZ}
+                'conflict':model.ctrl.CONFLICT,'memory_hazard':model.ctrl.MEMHAZ,'cwovr':model.ctrl.CWOVR}
     for key,wanted in metadata.get('warning_assert',{}).items():
         assert warnings[key] == wanted, f'{name}: unexpected {key}: {warnings[key]}'
     assert warnings['conflict']==warnings['memory_hazard']==0, f'{name}: {warnings}'
@@ -147,6 +144,8 @@ async def protocol(dut):
              'match_start_cycle':capture_start+offset,'negative_control_rejected':negative_rejected,
              'pin_reference_mismatches':0,'metadata':metadata}
     details['independent_protocol_decode'] = decoded
+    if decoder_negative_rejected is not None:
+        details['decoder_negative_control_rejected'] = decoder_negative_rejected
     details['runtime_warnings'] = warnings
     (out/f'{name}.checked.json').write_text(json.dumps(details,indent=2)+'\n')
     dut._log.info('%s: %d wire cells, %d cycles/cell, pin/reference agreement and negative control passed',

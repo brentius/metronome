@@ -16,7 +16,7 @@ fields (`rel_core` at the machine's `IR`, `rel_run`, `rel_rrOk`) and seven of th
 eight thread-file input slots (`rel_ready` … `rel_w1hOf`).
 
 What remains as an explicit input hypothesis (`CoreInputBus`, `UnitInputs`) and
-why is recorded in `DISCHARGE_COREUNITS_NOTES.md`; it is the guard/source vector
+why is recorded in `notes/DISCHARGE_COREUNITS_NOTES.md`; it is the guard/source vector
 wiring (`Bridge.Glue.guard_slot_*`/`src_slot_*` + the guard/line/source leaf
 equalities), the thread `CORE` bit (the `coreIn.tCore` encoding disagrees with
 the RTL for core 0, §7) and the machine's resolved-move groups.

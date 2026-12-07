@@ -52,7 +52,7 @@ thread cannot legally be both — so the ordering is only visible when the
 free-input cut binds both, which is exactly what this model must pin down.  Both
 orders are stated as the resolution below and are what the generated
 `rtlStep_eq_step` proves the RTL implements.  SPEC_V2 does not order them
-itself; this is recorded in `THREAD_NOTES.md`.
+itself; this is recorded in `README.md` ("Thread cut notes").
 
 ## Cycle boundary
 

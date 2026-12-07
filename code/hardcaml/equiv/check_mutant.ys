@@ -1,0 +1,12 @@
+# Negative control: a deliberately broken copy of the gold RTL (module md2_line_mutant, written by
+# run_equiv.py to build/md2_line_mutant.v) must NOT be proven equivalent to the gate. The run is
+# expected to fail at equiv_status -assert; run_equiv.py treats a pass as an error in the harness.
+read_verilog -I ../../../src build/md2_line_mutant.v
+read_verilog -I ../../../src build/md2_line_hc.v
+proc
+opt_clean
+equiv_make md2_line_mutant md2_line_hc equiv
+hierarchy -top equiv
+equiv_simple -seq 5
+equiv_induct -seq 5
+equiv_status -assert

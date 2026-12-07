@@ -663,7 +663,7 @@ machine's per-register update; `rNext_eq` lifts it to the vector.
 
 `A`, `Z`, `C`, `N` are a reported gap: the bridge needs the machine's `Nat`-styled
 tuple lemma against the cut's `BitVec` ALU, whose `&&&`/`|||`/`^^^` cases remain
-open (see BRIDGE_UNITS_STREAM_NOTES.md).  The unused op code 7 is a real
+open (see notes/BRIDGE_UNITS_STREAM_NOTES.md).  The unused op code 7 is a real
 disagreement and is reported with a witness below. -/
 
 namespace AccB

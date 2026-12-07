@@ -80,10 +80,12 @@ def test_repeat_copies_steps_so_merge_does_not_mutate_the_repeats():
     assert [s.count for s in again.frame if s.kind == "sym" and s.args == (1,)] == [3]
 
 
-def test_stuff_and_differential_coding_are_refused_not_ignored():
+def test_stuff_and_differential_coding_compiled_for_sender_and_refused_for_receiver():
     from scorec.plan import CompileError
     for coding in ("bits lsb first, differential on 0", "bits lsb first, stuff 0 after 5 ones"):
         src = spec_block(0).replace("bits lsb first", coding)
+        c = scorec.compile_score(src, "sender", "tx=O8")
+        assert c.ok and c.image and not c.errors
         with pytest.raises(CompileError) as e:
-            scorec.compile_score(src, "sender", "tx=O8")
+            scorec.compile_score(src, "receiver", "tx=P0")
         assert e.value.code == "E-UNSUPPORTED"

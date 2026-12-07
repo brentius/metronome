@@ -1,5 +1,4 @@
-"""1-Wire (Maxim AN126 standard speed): reset, presence, Skip ROM, Read Scratchpad with the Maxim CRC-8, at the codec.
-The score uses a shared open-drain wire, which scorec compiles only through its I2C-shaped bus template: refused."""
+"""1-Wire reset, presence, Skip ROM, Read Scratchpad and Maxim CRC-8 against an independent decoder."""
 import random
 
 import indep_more as ind
@@ -69,8 +68,8 @@ def test_a_bad_crc_is_visible_to_the_independent_decoder():
     assert t["bytes"][-1] != ind.crc8_maxim(bytes(t["bytes"][2:10]))
 
 
-def test_compiler_refuses_the_shared_bus_shape():
-    import scorec
-    with pytest.raises(scorec.CompileError) as e:
-        scorec.compile_score(SRC, "master", "dq=P0/O0")
-    assert e.value.code == "E-UNSUPPORTED" and "most significant bit first" in str(e.value)
+@pytest.mark.parametrize("bad_crc", [False, True])
+def test_compiled_master_captures_scratchpad_and_checks_crc(bad_crc):
+    from test_compiled_gaps import run_model
+
+    run_model("onewire", (0, 0xFF, 0x7E, 0x81, 0xB1, 0xFF, 0x2C, 0x10), rate=100_000, bad=bad_crc)

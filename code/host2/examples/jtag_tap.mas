@@ -1,0 +1,185 @@
+; IEEE 1149.1 TAP target: P0=TCK, P1=TMS, P2=TDI, O8=TDO (uo_out[2]).
+; TMS held high for five rising edges resets the TAP. USERDATA starts at zero
+; on chip reset and survives TAP reset. Unassigned instructions select BYPASS.
+;
+; Both follower boundaries are TCK falling edges. Only edge-sourced tap 0
+; is enabled: it captures TMS on L0 and TDI on L1 at the same rising edge.
+; Thread 0 keeps the TAP state in its resume PC and stages TDO for the next
+; falling boundary. Thread 1 makes the captured TDI available to thread 0.
+; Thread 2 latches the parallel IR or USERDATA during the Update falling phase.
+; F0=USERDATA, F1=BYPASS (both clear selects IDCODE), F2/F3=Update-IR/DR requests,
+; F4=reset the parallel IR to IDCODE at the falling edge.
+; Hold each TCK level for >=32 chip clocks and provide TMS/TDI setup to the
+; synchronizer. O8 is a dedicated output and drives 0 outside the Shift states.
+
+.clock 60e6
+
+.line 0
+    follow
+    period 65535
+    taps - - -
+    edge P0 fall
+    t0edge P0 rise
+    pins A=P1
+    in0 a0
+    snap tap0
+    minperiod 64
+    minhalf 32
+    ctl run ren
+.end
+
+.line 1
+    follow
+    period 65535
+    taps - - -
+    edge P0 fall
+    t0edge P0 rise
+    pins A=P2
+    in0 a0
+    snap tap0
+    minperiod 64
+    minhalf 32
+    ctl run ren
+.end
+
+.out O8
+    line 0
+    lut b0
+.end
+
+; LF0 is the 32-bit DR shift register. Its shift inserts (old bit 0 XOR
+; input) into bit 31. XORing old bit 0 with TDI first cancels the feedback.
+; LF1 is the parallel USERDATA register and is never shifted.
+.lfsr 0 raw=0x80000000
+
+.thread 0
+    core 0
+    trigger L0.TAP0
+    start reset
+.end
+
+.thread 1
+    core 1
+    trigger L1.TAP0
+    start sample_tdi
+.end
+
+.thread 2
+    core 1
+    trigger L0.BEAT
+    start falling
+.end
+
+.core 0
+reset:          #4 -> FLAGS.SET
+                ZERO -> FLAGS.CLR
+                #1 -> FLAGS.CLR
+                goto stay_reset if L.IN0
+                pause goto idle
+stay_reset:     pause goto reset
+idle:           #4 -> FLAGS.CLR
+                goto to_select_dr if L.IN0
+                pause goto idle
+to_select_dr:   pause goto select_dr
+select_dr:      goto to_select_ir if L.IN0
+                pause goto capture_dr
+to_select_ir:   pause goto select_ir
+select_ir:      goto enter_reset if L.IN0
+                pause goto capture_ir
+enter_reset:    #4 -> FLAGS.SET, ZERO -> L.DBIT
+                ZERO -> FLAGS.CLR
+                #1 -> FLAGS.CLR
+                pause goto reset
+
+; SH0 holds the IR nibble in bits 3:0. Its hardware shift is 8 bits wide,
+; so insert the captured TDI mask from R1 into bit 3 after each right shift.
+capture_ir:     #1 -> SH0.LD
+                goto to_exit1_ir if L.IN0
+stage_ir:       SH0.O -> L.DBIT pause goto shift_ir
+shift_ir:       ZERO -> SH0.SH
+                SH0.D -> ACC.LD
+                R1 -> ACC.OR
+                ACC -> SH0.LD goto to_exit1_ir if L.IN0
+                goto stage_ir
+to_exit1_ir:    ZERO -> L.DBIT pause goto exit1_ir
+exit1_ir:       goto to_update_ir if L.IN0
+                pause goto pause_ir
+pause_ir:       goto to_exit2_ir if L.IN0
+                pause goto pause_ir
+to_exit2_ir:    pause goto exit2_ir
+exit2_ir:       goto to_update_ir if L.IN0
+                goto stage_ir
+to_update_ir:   #2 -> FLAGS.SET
+                pause goto update_ir
+
+; R0 was latched in the falling phase of Update-IR. Decode it as the TAP
+; leaves Update-IR, before any possible Capture-DR edge.
+update_ir:      R0 -> ACC.LD, #2 -> FLAGS.CLR
+                #1 -> ACC.CMP
+                goto mode_idcode if ACC.Z
+                #2 -> ACC.CMP
+                goto mode_userdata if ACC.Z
+                ZERO -> FLAGS.CLR
+                #1 -> FLAGS.SET
+                goto after_update
+mode_idcode:    ZERO -> FLAGS.CLR
+                #1 -> FLAGS.CLR
+                goto after_update
+mode_userdata:  ZERO -> FLAGS.SET
+                #1 -> FLAGS.CLR
+                goto after_update
+
+capture_dr:     goto capture_bypass if F1
+                goto capture_user if F0
+                #0x01 -> LF0.B0
+                #0x54 -> LF0.B1
+                #0x45 -> LF0.B2
+                #0x4D -> LF0.B3
+                goto dr_captured
+capture_user:   LF1.B0 -> LF0.B0
+                LF1.B1 -> LF0.B1
+                LF1.B2 -> LF0.B2
+                LF1.B3 -> LF0.B3
+                goto dr_captured
+capture_bypass: ZERO -> SH1.LD
+dr_captured:    goto to_exit1_dr if L.IN0
+stage_dr:       goto stage_bypass if F1
+                LF0.O -> L.DBIT pause goto shift_dr
+stage_bypass:   SH1.O -> L.DBIT pause goto shift_dr
+shift_dr:       goto shift_bypass if F1
+                LF0.O -> ACC.LD
+                R2 -> ACC.XOR
+                ACC -> LF0.ST goto to_exit1_dr if L.IN0
+                goto stage_dr
+shift_bypass:   R2 -> SH1.LD goto to_exit1_dr if L.IN0
+                goto stage_bypass
+to_exit1_dr:    ZERO -> L.DBIT pause goto exit1_dr
+exit1_dr:       goto to_update_dr if L.IN0
+                pause goto pause_dr
+pause_dr:       goto to_exit2_dr if L.IN0
+                pause goto pause_dr
+to_exit2_dr:    pause goto exit2_dr
+exit2_dr:       goto to_update_dr if L.IN0
+                goto stage_dr
+to_update_dr:   when F0 ? #3 -> FLAGS.SET
+                pause goto update_dr
+update_dr:      #3 -> FLAGS.CLR
+after_update:   goto to_select_dr if L.IN0
+                pause goto idle
+
+.core 1
+; R1 is TDI in the IR insertion slot; R2 is TDI as a single bit. Thread 0
+; consumes them from its third instruction onward, after these writes land.
+sample_tdi:     when L.IN0 ? #8 -> R1, ! ZERO -> R1
+                L.IN -> R2 pause goto sample_tdi
+falling:        goto latch_ir if F2
+                goto latch_data if F3
+                goto reset_ir if F4
+                pause goto falling
+reset_ir:       #1 -> R0
+                pause goto falling
+latch_ir:       SH0.D -> R0 pause goto falling
+latch_data:     LF0.B0 -> LF1.B0
+                LF0.B1 -> LF1.B1
+                LF0.B2 -> LF1.B2
+                LF0.B3 -> LF1.B3 pause goto falling

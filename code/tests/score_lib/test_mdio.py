@@ -1,5 +1,4 @@
-"""MDIO clause 22: every byte value in both halves of the data word, read and write, against an independent frame
-decoder (IEEE 802.3 clause 22.2.4.5); scorec refuses the frame shape."""
+"""MDIO clause 22 read and write frames against an independent IEEE 802.3 decoder."""
 import indep_more as ind
 import pytest
 from libharness import *
@@ -52,8 +51,9 @@ def test_codec_decodes_both_ops():
         assert ("data", 0x1234) in r.events and ("op", op) in r.events
 
 
-def test_compiler_refuses_the_frame_shape():
-    import scorec
-    with pytest.raises(scorec.CompileError) as e:
-        scorec.compile_score(SRC, "sta", "mdc=O8 mdio=P0/O0")
-    assert e.value.code == "E-UNSUPPORTED" and "START REQUEST" in str(e.value)
+@pytest.mark.parametrize("op", [1, 2])
+def test_compiled_sta_selects_read_and_write_paths(op):
+    from test_compiled_gaps import run_model
+
+    for phy, reg, value in [(0, 31, 0), (31, 0, 0xFFFF), (5, 7, 0xBEEF), (15, 12, 0x8101)]:
+        run_model("mdio", (op, phy, reg, value))

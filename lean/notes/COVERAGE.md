@@ -1,7 +1,7 @@
 # Coverage and closure inventory for the Lean cut suite
 
 Status: generated inventory for Metronome v4 (item 4M), 2026-11-21.
-Tool: [`lean/coverage_check.py`](coverage_check.py).
+Tool: [`lean/coverage_check.py`](../coverage_check.py).
 Evidence: `data/raw/lean_coverage_v4_20261121/` (`coverage.json`,
 `uncovered.txt`, `closure.txt`, `summary.txt`, `tools.log`).
 

@@ -24,6 +24,37 @@ and [routed regression audit](../data/raw/v4_layout_closeout_20261118/regression
 for the corner details and case counts. SDF coverage omits SRAM timing and
 interconnect delays. Icarus leaves timing checks unenforced.
 
+### Live learning and concurrent bridging
+
+The Manchester learner configures its output bit rate and polarity from a
+known training word, then sends a fresh byte. The UART-to-SPI bridge stores
+four received bytes in SRAM and forwards them while UART reception continues.
+The firmware uses the existing v4 RTL. Both scenarios have cycle-model and
+full-chip RTL lockstep results from real SPI image loads. The board recipes
+give wiring and stimulus for future hardware runs. [Manchester recipe](../code/host2/transcribe/README.md#resident-manchester-demonstration),
+[bridge recipe](../code/host2/examples/uart_spi_bridge_board.md),
+[lockstep scenarios](../code/tests/lockstep_v2/README.md#manchester-learning-and-uart-to-spi-bridge)
+
+### UART execution digest
+
+Lean checks the UART waveform and SPI digest for three payloads under an
+exact 24,960-clock schedule. The same signatures appear on actual MISO in
+full-chip Icarus simulation with IHP behavioral SRAM. The board runner
+replays the schedule with manual clock pulses. Silicon measurements are
+pending. [Proof, simulation and board procedure](../code/tests/digest/README.md)
+
+### Competitive push Items 2 & 4 (2026-12-07)
+
+All checks below ran on the frozen `src/` RTL at baseline `1b9257d` (`metronome-v4.0`); none add gate-level, STA, or silicon hardware evidence.
+
+| Area | Kind | Verified result | Files and limits |
+|---|---|---|---|
+| `sigrok-cli` independent decoding | external oracle over model & RTL-simulated VCDs (`Icarus 14.0`, IHP SRAM) | Current decoder-backed classification (`sigrok-cli 0.8.0-git-f44dd91`): **20/50** campaign families `PASS` (plus `uart_spi_bridge`), **3** `DECODER_LIMIT` (`tdm_pcm_short_frame`, `microwire_93c46_write`, `qspi_dual_io_fragment`), **0** `VECTOR_LIMIT`, **27** `NO_SIGROK_DECODER`. This combines two runs. **Original 55-case run:** 16 `PASS` and **4** `VECTOR_LIMIT` (`can`: no recessive bit before SOF; `swd`: idle clocks high instead of low; `midi_program`: no mark before the first start bit; `dali_forward`: inverted Manchester polarity); 55 model VCDs, 34 RTL VCDs (8,280,882 cycles identical to model), 11/11 negative controls detected (2 blind spots documented); full suite reported 163 passed. **Follow-up:** the four test vectors were fixed and only those four were re-run on model and full-chip RTL: all `PASS` on both, 0 pin mismatches over 1,530,508 RTL cycles, `can_data_bit` control detected, `can_crc_bit` and `swd_request_parity` blind spots confirmed. The other 46 families were not re-run; `src/` did not change. | [code/tests/sigrok/](../code/tests/sigrok/), raw [original run](../data/raw/sigrok_20261207/run1/manifest.json) and [4-case re-run](../data/raw/sigrok_20261207_fix4/manifest.json). The [sigrok report](../data/processed/sigrok_20261207/report.md) describes the original run only. Window trimming (the re-run `can` decode does not match on the untrimmed run from reset), pre-program idle pull-ups and lack of electrical timing checks apply. Earlier gate-level/SDF campaign results for `can` and `swd` used the previous vectors. |
+| Unmodified OpenOCD live JTAG co-sim | external tool (`openocd 0.12.0+dev` `remote_bitbang`) over cycle model & live full-chip RTL (`Icarus 14.0`, IHP SRAM) | 3/3 passed (`code/tests/openocd`): 16-state TAP (`jtag_tap.mas`, 88+13 words, 0 static errors) discovered `IDCODE 0x4d455401`, passed `BYPASS` (`0xa5`→`0x4a`), read/wrote 32-bit `USERDATA` (`0xcafebabe`, `0x12345678`), pause/resume, TAP reset persistence, negative IDCODE mismatch exit 1; 235,260 RTL cycles matched model with 0 mismatches and `ERRSUM=0x00`. | [jtag_tap.mas](../code/host2/examples/jtag_tap.mas), [openocd report](../data/processed/openocd_20261207/report.md). Simulation only; 32 chip clocks per bitbang step. |
+| Hardcaml twin of `md2_line` & `.score` DSL | authored / statically audited OCaml; local Yosys/EQY harness + RTL & codec checks | Local checks passed: Yosys self-equiv (495 `$equiv` cells), EQY (80/80 partitions), hand-transcribed proxy equiv (443 `$equiv` cells, 73/73 partitions), 6/6 injected-bug rejections + EQY negative control, 226 Icarus checks on gold RTL, 3/3 golden `.score` outputs match `code/score/lib`. | [code/hardcaml/](../code/hardcaml/), [hardcaml report](../data/processed/hardcaml_20261207/report.md), [CI workflow](../.github/workflows/hardcaml.yaml). **OCaml compilation, `Cyclesim`, and `md2_line_hc.v ≡ src/md2_line.v` are pending Linux CI** (no OCaml/opam/WSL/Docker on host). |
+| `scorec` gaps C2/C4/C5 & 6-role RTL lockstep | compiler + cycle model + full-chip RTL lockstep (`Icarus 14.0`, IHP SRAM) | Generated senders now compile `stuff` + NRZI `differential` (`hdlc/sender`, `nrzi`), fixed-width duplex (`jtag/probe`), and shared-wire generated protocols (`shared_gen.py`: `onewire/master`, `mdio/sta`, `swd/host`); I2C images byte-identical vs `1b9257d`. Suite passed **386 passed, 1 skipped** (opt-in Wiegand), **1 xfailed** (HDLC G6) + `test_hostin_phase.py` **9 passed**; all 6 RTL lockstep tests passed (incl. archived nominal 12.5 kHz 1-Wire 590,116 cycles). | [shared_gen.py](../code/scorec/scorec/shared_gen.py), [test_compiled_gaps.py](../code/tests/scorec/test_compiled_gaps.py), [scorec report](../data/processed/scorec_gaps_20261207/report.md). Receivers/followers/shared-bus `stuff`/`differential` and non-I2C followers stay `E-UNSUPPORTED`. |
+| Adversarial multi-protocol learner & tri-protocol hub | cycle model + full-chip RTL lockstep (`Icarus 14.0`, IHP SRAM) | `fw_auto_learn.py` (185+8 words, 0 static errors): **45/45** model tests (UART + Manchester classify/learn/reply, 23 silent rejects with `HOST.OUT` codes, 4 no-reset glitch recoveries, protocol switching). `tri_protocol_hub.mas` (57+8 words): UART RX + SPI controller w/ `HOST.IN` MITM XOR fault injector + 200 kbit/s Manchester beacon concurrent on one image. Full-chip RTL lockstep passed (`test_flagship_demos_v4.py`: 53/53 archived incl. 4 RTL runs 195k–240k cycles, 0 mismatches, `ERRSUM=0x00`; 5/5 main rerun). | [fw_auto_learn.py](../code/host2/transcribe/fw_auto_learn.py), [tri_protocol_hub.mas](../code/host2/examples/tri_protocol_hub.mas), [demos report](../data/processed/demos_v4_hardened_20261207/report.md). Learner limited to runs < 256 clocks (`>= 235 kbaud` UART, 16–120 clk half-cell) and 3,500-clock `REARM_GAP`. |
+
 ### Lean proof of the v4 configuration write port
 
 | Evidence class | Result on RTL revision `b7b4068` | Boundary |

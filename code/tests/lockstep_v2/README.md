@@ -65,6 +65,22 @@ python code/tests/lockstep_v2/check_uart_peer.py build/v4_proto/uart_reply_pins.
 Have Icarus Verilog and `vvp` on PATH. The checker expects the exact
 `v4_uart_reply` stimulus and pin trace.
 
+## Manchester learning and UART-to-SPI bridge
+
+`v4_manchester_reply` loads the Manchester learner over SPI and supplies an
+inverted `0x96` training byte at 99 chip clocks per bit. The test checks the
+learned span and polarity, then decodes the fresh reply on O8 and verifies
+that O9 marks all eight bit cells.
+
+`v4_uart_spi_bridge` loads the bridge over SPI and drives five back-to-back
+UART frames. It decodes four one-byte SPI mode-0 transactions, checks the
+clock periods and UART/SPI overlap, then reads the SRAM queue and overflow
+mailbox over the host link.
+
+```sh
+python -m pytest code/tests/lockstep_v2 -q -k 'v4_manchester_reply or v4_uart_spi_bridge'
+```
+
 ## Constraints on random stimulus (and why)
 
 - Program memory is written only before `RUN_global` is set: a host program write in the same cycle as a fetch is

@@ -135,13 +135,13 @@ def validate_taps(clk, taps):
         seen.add(tap.T)
 
 
-def tx_split_points(score, clock, role, driven) -> list[Fraction]:
+def tx_split_points(score, clock, role, driven, extra_symbols=()) -> list[Fraction]:
     """Split points at which a driven wire changes level for some symbol: those need a tap (R3)."""
     b = boundaries(clock)
     out = []
     for j in range(1, len(b) - 1):
         for sdef, args in symbol_instances(score):
-            if sdef.name not in getattr(score, "_tx", {}).get(role, set()):
+            if sdef.name not in getattr(score, "_tx", {}).get(role, set()) and sdef.name not in extra_symbols:
                 continue
             hit = False
             for wn in driven:
@@ -154,9 +154,9 @@ def tx_split_points(score, clock, role, driven) -> list[Fraction]:
     return out
 
 
-def explicit_samples(score, clock, role, period) -> dict:
+def explicit_samples(score, clock, role, period, extra_reads=()) -> dict:
     """{wire: set(fraction)} sample points on wires `role` reads (spec 5.3 receive rule)."""
-    reads = set(read_wires(score, role))
+    reads = set(read_wires(score, role)) | set(extra_reads)
     got: dict = {}
     for sdef, args in symbol_instances(score):
         for w, tr in sdef.samples:
@@ -170,7 +170,7 @@ def explicit_samples(score, clock, role, period) -> dict:
     return got
 
 
-def validate_generated_turnaround(score, role, clk, taps, driven):
+def validate_generated_turnaround(score, role, clk, taps, driven, extra_reads=()):
     """Minimum pin round trip for samples tied to a locally generated edge.
 
     A beat reaches a registered output, the peer's returned level crosses
@@ -182,7 +182,7 @@ def validate_generated_turnaround(score, role, clk, taps, driven):
     """
     if clk.mode != "generated":
         return
-    reads = set(read_wires(score, role))
+    reads = set(read_wires(score, role)) | set(extra_reads)
     clock = score.clock_for()
     for symbol, args in symbol_instances(score):
         for wire, when in symbol.samples:
@@ -199,11 +199,11 @@ def validate_generated_turnaround(score, role, clk, taps, driven):
                                    "require additional time.")
 
 
-def plan_taps(score, role, clk: ClockPlan, driven, rx_ptsmap, mode_note="") -> tuple[list[Tap], dict]:
+def plan_taps(score, role, clk: ClockPlan, driven, rx_ptsmap, mode_note="", extra_symbols=()) -> tuple[list[Tap], dict]:
     """Assign tap indices.  Returns (taps ascending by phase, {(wire, frac): slot}) where slot 0..2 is the A capture
     slot of the tap, or 'B' for wire B (captured by tap 1, spec 5.3 R4)."""
     clock = score.clock_for()
-    splits = tx_split_points(score, clock, role, driven)
+    splits = tx_split_points(score, clock, role, driven, extra_symbols)
     wires = sorted(rx_ptsmap, key=lambda w: (-len(rx_ptsmap[w]), w))
     A = wires[0] if wires else None
     B = wires[1] if len(wires) > 1 else None
@@ -240,7 +240,7 @@ def plan_taps(score, role, clk: ClockPlan, driven, rx_ptsmap, mode_note="") -> t
         T = int(round(p * clk.mod)) if clk.mode != "follow" else int(round(p * clk.mod))
         taps.append(Tap(ix, p, T, "+".join(why)))
     validate_taps(clk, taps)
-    validate_generated_turnaround(score, role, clk, taps, driven)
+    validate_generated_turnaround(score, role, clk, taps, driven, rx_ptsmap)
     slots = {}
     for t in taps:
         for w in wires:
@@ -299,7 +299,7 @@ def intervals_for(clock, pts, vec_by_seg: list) -> tuple:
     return tuple(out)
 
 
-def plan_tx(score, role, driven, taps: list[Tap]) -> TxPlan:
+def plan_tx(score, role, driven, taps: list[Tap], *, peer_vectors=()) -> TxPlan:
     clock = score.clock_for()
     pts = [t.frac for t in taps if t.frac is not None]
     nint = len(pts) + 1
@@ -325,14 +325,13 @@ def plan_tx(score, role, driven, taps: list[Tap]) -> TxPlan:
                     fam_params.append(i)
                     break
     classes: list[TxClass] = [TxClass("idle", idle_vec, 0, ["<idle>"])]
-    for s, a in others:
-        v = vec(s, a)
+    for name, v in itertools.chain(((inst_name(s, a), vec(s, a)) for s, a in others), peer_vectors):
         for c in classes:
             if c.vec == v:
-                c.members.append(inst_name(s, a))
+                c.members.append(name)
                 break
         else:
-            classes.append(TxClass(inst_name(s, a), v, len(classes), [inst_name(s, a)]))
+            classes.append(TxClass(name, v, len(classes), [name]))
     for i, c in enumerate(classes):
         c.kind = i
     k = len(fam_params)

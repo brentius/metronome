@@ -2,7 +2,7 @@
 # ChipCut discharge: the `streams` and `dbg` premise fields
 
 `Metronome.ChipCut.Premises` (in `ChipCut/Proof.lean`) has one field per
-component group; `CHIPCUT_NOTES.md` §3.4.1 lists for each the bridge theorem
+component group; `notes/CHIPCUT_NOTES.md` §3.4.1 lists for each the bridge theorem
 that proves it and the remaining wiring fact.  This file discharges the two
 fields assigned to it:
 
@@ -18,7 +18,7 @@ Everything here is *definitional plumbing plus the existing bridge theorems*: th
 projections of the machine's inline `runStep` records (this file's `mach*`
 definitions mirror `Machine.runStep`'s `let` bindings), the correspondence of
 the cut's `activeStep` inputs with the machine's records, and the assembly.  The
-still-open obligations are explicit named hypotheses; `DISCHARGE_STREAMDBG_NOTES.md`
+still-open obligations are explicit named hypotheses; `notes/DISCHARGE_STREAMDBG_NOTES.md`
 records each one, why it is open and its witness where the two sides disagree.
 
 ## What is proved unconditionally, and what is a named hypothesis
@@ -52,7 +52,7 @@ Named hypotheses (see the notes; all are wiring facts that no bridge states):
   *rewind* and the `STARVED` clear are legal in a frozen cycle and are bridged
   (`frozen_rel_rewind`), so they are not a side condition;
 * `bufrel` — `BufRel` preservation over the three recorded replay-buffer
-  corners (`BRIDGE_UNITS_STREAM_NOTES.md`);
+  corners (`notes/BRIDGE_UNITS_STREAM_NOTES.md`);
 * `dbg`'s `DbgWire` — `dbg_step_bridge`'s interface equalities (the `DBG`
   byte-window decode, the single-drain exclusivity, the exact first replay
   slot, the capture/replay comparisons) and the frozen-cycle exclusion
@@ -637,7 +637,7 @@ which an existing bridge states (each is a cross-component decode):
   (`ramOwner` against `LD && !FRZD`), the capture record and the replay
   `apply`/`late`;
 * `bufrel` — the replay-buffer relation at the next state (the three recorded
-  corners of `BRIDGE_UNITS_STREAM_NOTES.md`; now *proved* from `StreamRelX` +
+  corners of `notes/BRIDGE_UNITS_STREAM_NOTES.md`; now *proved* from `StreamRelX` +
   `streamShapeInv`, `Assembly.lean`'s `streamBufrel_of`).
 
 The two former fields are gone: `hostctl` (no stream flush acts in a frozen
@@ -667,7 +667,7 @@ exception does not fire").  It is **false**: `Stream.ldNext` *holds* `LD` in a
 frozen cycle (`if i.frz then s.ld`), and `FRZD` is the *previous* cycle's `FRZ`
 (`CoreCtl.freezeStep`: `frzd' = s.frz`).  So a host freeze one cycle after a
 served read gives `LD = 1, FRZD = 0` — exactly the corner
-`DISCHARGE_STREAMDBG_NOTES.md` §3.1 records ("a host freeze one cycle after a
+`notes/DISCHARGE_STREAMDBG_NOTES.md` §3.1 records ("a host freeze one cycle after a
 served read is reachable and *both* readings land there").
 
 The witness is constructive at the component level: two `Stream.step` cycles take

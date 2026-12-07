@@ -124,6 +124,47 @@ bits, so 0.24 ms at clk/16 (calculated by `plan`) and about 6-9 ms at the bit-ba
 clk/16 limit; it is not implemented, because an untestable PIO program would be worse than an honest bit-bang. `bench`
 measures the real toggle rate on the board.
 
+## Cycle-stepped execution digest
+
+The digest fixture includes the full SPI image load, one UART payload and
+the MISR read. Its board runner gives the chip one clock pulse per stimulus
+byte and samples UO before that pulse. This keeps the schedule independent
+of MicroPython execution time. The diagnostic exercises the digital
+sequence. Continuous 60 MHz timing requires a separate hardware run.
+
+From the repository root, generate the stimulus and copy it to the board:
+
+```sh
+python code/tests/digest/board_io.py emit build/digest-in.bin --payload 0x55
+mpremote fs cp -r code/host2/board :
+mpremote fs cp build/digest-in.bin :
+mpremote repl
+```
+
+Disconnect external drivers from all bidirectional pins for this fixture.
+In the MicroPython REPL, select the board project and replay the stimulus:
+
+```python
+from board.digest_replay import replay
+from board.ttboard_adapter import Board
+
+board = Board.connect()
+with open("digest-in.bin", "rb") as source:
+    samples = replay(board.tt, source.read())
+with open("digest-out.bin", "wb") as capture:
+    capture.write(samples)
+```
+
+Exit the REPL, then check the sampled UART frame and the SPI signature:
+
+```sh
+mpremote fs cp :digest-out.bin build/digest-out.bin
+python code/tests/digest/board_io.py decode build/digest-out.bin --payload 0x55 --expect 0x3B0BB9E6
+```
+
+The host test checks the manual pulse order and the cycle model reproduces
+the signature through the same stimulus. Board measurements are pending.
+
 ## What this does not cover
 
 - **No hardware run.** No RP2350, no demo board, no silicon. Every claim here is host-software, calculated or

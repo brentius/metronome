@@ -43,10 +43,42 @@ the machine's own memory path (`Metronome.Machine.runStep`); that is a stated
 trusted contract (SRAM macro black box + configuration decode), not a cut.
 `Bank.State` is kept and stepped so the product is complete, and a `BankRel`
 invariant records the intended correspondence; it is not used to derive
-`Machine.Config` (see CHIPCUT_NOTES.md).
+`Machine.Config` (see notes/CHIPCUT_NOTES.md).
 -/
 
-import Metronome
+import Metronome.Config
+import Metronome.Host
+import Metronome.Compose
+import Metronome.CoreQueue
+import Metronome.Bank
+import Metronome.HostCmd
+import Metronome.CoreCtl
+import Metronome.HostMap
+import Metronome.HostRead
+import Metronome.Machine
+import Metronome.SpiPins
+import Metronome.Mem
+import Metronome.Thread
+import Metronome.Stream
+import Metronome.Units
+import Metronome.Moves
+import Metronome.Line
+import Metronome.Bridge.Thread
+import Metronome.Bridge.Mem
+import Metronome.Bridge.Host
+import Metronome.Bridge.CfgWrite
+import Metronome.Core
+import Metronome.Bridge.Units
+import Metronome.Bridge.Stream
+import Metronome.HostPins
+import Metronome.Bridge.Line
+import Metronome.Bridge.Moves
+import Metronome.Debug
+import Metronome.Bridge.Core
+import Metronome.Glue
+import Metronome.Bridge.Glue
+import Metronome.Bridge.Debug
+import Metronome.Strobes
 import Metronome.ChipCut.Discharge.BankWire
 
 set_option autoImplicit false

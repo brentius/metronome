@@ -1,7 +1,7 @@
 /-
 # Closing `contents_open_cbs` and the stream debug sub-fields (`record`/`apply`/`late`)
 
-Two wiring hypotheses were left in `WIRE_CORECOMB_NOTES.md` (§6, §7):
+Two wiring hypotheses were left in `notes/WIRE_CORECOMB_NOTES.md` (§6, §7):
 
 * `MemHostCfg.contents_open_cbs` — the *whole* per-core combinational bundle at `m`
   equals the one at `absChip s`;

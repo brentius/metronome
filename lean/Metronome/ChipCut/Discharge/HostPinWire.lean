@@ -21,7 +21,7 @@ carry one extra hypothesis each, both *named* and not fields of the other side:
 the reachable-state invariant `HostPinInv s` (proved at reset and preserved by
 `step`) and the SCK-spacing pin-timing premise `host_sck_spacing s pin`.
 
-See `WIRE_HOSTPIN_NOTES.md` for the per-field status.
+See `notes/WIRE_HOSTPIN_NOTES.md` for the per-field status.
 
 No `sorry`, no `native_decide`.
 -/

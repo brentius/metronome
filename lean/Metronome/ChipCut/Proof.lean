@@ -483,7 +483,7 @@ theorem chip_reset_refines (s : State) (pin : Machine.PinIn) (hrun : runRst s pi
 
 /-- The memory/config contents after one active step.  The machine keeps its own
 memory path, so this is machine determinism under `ChipRel` (not a
-cut-vs-machine claim); see `CHIPCUT_NOTES.md` §3.2. -/
+cut-vs-machine claim); see `notes/CHIPCUT_NOTES.md` §3.2. -/
 structure ContentsEq (s : State) (m : Machine.State) (pin : Machine.PinIn) : Prop where
   mout : ∀ c : Fin 2, (Machine.step m pin).cores[c].mout = (activeStep s pin).cont.mout[c.val]
   cfg : (Machine.step m pin).cfg = (activeStep s pin).cont.cfg
@@ -494,7 +494,7 @@ structure ContentsEq (s : State) (m : Machine.State) (pin : Machine.PinIn) : Pro
   ramLane : (Machine.step m pin).ramLane = (activeStep s pin).cont.ramLane
 
 /-- Every remaining field group of one active cycle, as a named hypothesis.
-`CHIPCUT_NOTES.md` §3.2 records the bridge and the missing wiring equality for
+`notes/CHIPCUT_NOTES.md` §3.2 records the bridge and the missing wiring equality for
 each field. -/
 structure Premises (s : State) (m : Machine.State) (pin : Machine.PinIn) : Prop where
   sync : SyncRel (activeStep s pin).sync (Machine.step m pin).sync

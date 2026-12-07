@@ -1,0 +1,4 @@
+*.score text eol=lf
+*.v text eol=lf
+*.ys text eol=lf
+*.eqy text eol=lf

@@ -2153,7 +2153,7 @@ This is the one named premise of the stream landing/replay-buffer argument.
   observed by a mode switch).
 * The `NV` half is **stricter than SPEC §9a.13** (orchestrator decision of
   2026-11-22b): it is what B1's `ShapeModeOK` invariant needs
-  (`BRIDGE_STREAMBUF_NOTES.md` §9): a mode change while a replay-buffer slot is
+  (`notes/BRIDGE_STREAMBUF_NOTES.md` §9): a mode change while a replay-buffer slot is
   live is excluded, which rules out the `ShapeOK`-breaking mode excursion
   (`Bridge.StreamBuf.shapeOK_break_witness`).  With `LD = NV = 0` the next `NV`
   is `0` (`nv_step_zero` / `Bridge.StreamBuf.nv_step_cap_false`), which is what
@@ -2172,7 +2172,7 @@ settled with `RQ = LD = 0`) violate the premise.  `WV = 1` cannot break
 `ShapeOK` (`ShapeOK : WV = 0 → NV = 0`; the live slot is `NV`), so the relaxed
 premise is still *stricter than SPEC §9a.13* — a mode change is only allowed
 with no read in flight, no second replay slot and no pending byte — and it is
-what `ASSEMBLY_NOTES.md` records as the limitation.
+what `notes/ASSEMBLY_NOTES.md` records as the limitation.
 
 A host rewind coinciding with a served read is *not* excluded (and must not be):
 the machine reads `i.landNow` only under the stream's own `s.ld`

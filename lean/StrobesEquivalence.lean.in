@@ -15,7 +15,7 @@ What stays free is named in each theorem's arguments: `mv_en`, `grp_v`,
 the picked word `w`/`mctl` (the group pick is `Metronome.Moves`), the host
 decode `w_srt`, `a_srt`, `w_dbg`, `a_dbg`, `h_wd`, the queued configuration
 write `cw_drain`, `cw_pending_addr`, and `cen`/`replay`.  Their provenance is
-listed in `STROBES_NOTES.md`.
+listed in `README.md` ("Chip-top operation strobes: item 3J notes").
 -/
 
 set_option autoImplicit false

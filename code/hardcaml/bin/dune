@@ -1,0 +1,5 @@
+(executables
+ (names emit_verilog emit_scores)
+ (flags
+  (:standard -w -40-41-42))
+ (libraries base stdio hardcaml hardcaml_metronome))

@@ -16,7 +16,7 @@ import threading
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-LEAN_DIR = HERE.parent / "lean"
+LEAN_DIR = HERE.parents[2] / "lean"
 
 
 class LeanError(RuntimeError):

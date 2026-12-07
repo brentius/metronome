@@ -7,7 +7,7 @@ import Metronome.Bridge.Stream
 `Metronome.Stream` to `Metronome.Machine.Stream` under `AbsRelB`, but relates the
 two-deep replay buffer only through `BufRel`, which guards `WB` by `WV` and `NB`
 by `NV`.  That leaves three corners of the §13.2 buffer open
-(`BRIDGE_UNITS_STREAM_NOTES.md`, "The replay buffer relation"):
+(`notes/BRIDGE_UNITS_STREAM_NOTES.md`, "The replay buffer relation"):
 
 1. a frozen landing with `WV = 0`: the cut parks the landing word in `NB`
    (`nbNext`'s frozen branch) and the machine in `WB`
@@ -24,10 +24,10 @@ single named hypothesis `LD → !FRZD` of the unfrozen step:
 * the *whole* replay buffer agrees (`WB`, `WV`, `NB`, `NV`), not only its valid
   part — under the chip's freeze discipline the raw slots never diverge, so the
   stale-slot clauses are not needed and the capture-mode `PV → WB` clause of
-  `WIRE_CORECOMB_NOTES.md` §8 holds outright;
+  `notes/WIRE_CORECOMB_NOTES.md` §8 holds outright;
 * for `CAP = 0` only `WB`, `WV`, `NB` are asked, because the cut's `NV` is inert
   and the machine clears it on a rewind (witness (b') of
-  `BRIDGE_UNITS_STREAM_NOTES.md`, AMBIG(14)).
+  `notes/BRIDGE_UNITS_STREAM_NOTES.md`, AMBIG(14)).
 
 The step lemmas take the same inputs and side conditions as
 `abs_step_unfrozen` / `abs_step_frozen` / `abs_step_frozen_rewind`, plus
@@ -106,7 +106,7 @@ theorem BufRelX.nb_eq {cap : Bool} {s : Stream.State} {m : Machine.StreamSt}
 theorem BufRelX.nv_eq {cap : Bool} {s : Stream.State} {m : Machine.StreamSt}
     (h : BufRelX cap s m) (hc : cap = true) : s.nv = m.nv := h.2.2.2 hc
 
-/-- **The capture clause** of `WIRE_CORECOMB_NOTES.md` §8: while a record waits
+/-- **The capture clause** of `notes/WIRE_CORECOMB_NOTES.md` §8: while a record waits
 for its RAM write (`PV`), `WB` agrees — for every mode, since the whole slot
 agrees. -/
 theorem BufRelX.capture_wb {cap : Bool} {s : Stream.State} {m : Machine.StreamSt}
@@ -114,7 +114,7 @@ theorem BufRelX.capture_wb {cap : Bool} {s : Stream.State} {m : Machine.StreamSt
 
 /-- `BufRelX` implies `BufRel`; the read-handshake clause `¬ (RQ ∧ LD)` of
 `BufRel` is orthogonal to the buffers (it is preserved by the chip's
-`stream_mode_quiet`, `WIRE_CORECOMB_NOTES.md` §11) and is taken separately. -/
+`stream_mode_quiet`, `notes/WIRE_CORECOMB_NOTES.md` §11) and is taken separately. -/
 theorem BufRelX.toBufRel {cap : Bool} {s : Stream.State} {m : Machine.StreamSt}
     (h : BufRelX cap s m) (hno : ¬ (s.rq = true ∧ s.ld = true)) : BufRel cap s m := by
   obtain ⟨hwb, hwv, hnb, hnv⟩ := h

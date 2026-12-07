@@ -31,7 +31,7 @@ records below) with no extra hypothesis:
 * the machine's per-cycle input records, named for the first time
   (`ltLineIn`, `ltThreadIn`) with their definitional projections
   (`runStep_lines_vec`, `runStep_threads_vec`, `runStep_lines`,
-  `runStep_threads`) -- `CHIPCUT_NOTES.md` §3.4.1 records that the absence of
+  `runStep_threads`) -- `notes/CHIPCUT_NOTES.md` §3.4.1 records that the absence of
   these projection functions is what kept the premise bodies as post-step
   comparisons;
 * the state-field congruences `(absChip s).sync = m.sync` (`sync_eq`),
@@ -51,11 +51,11 @@ records below) with no extra hypothesis:
   `!(READY || RUNNING)`.
 
 Named residual hypotheses (each is another `Premises` field's bridge output;
-see `DISCHARGE_LINETHREAD_NOTES.md`):
+see `notes/DISCHARGE_LINETHREAD_NOTES.md`):
 
 * `hcfg` (`premise_lines`): the `lineCfgOf`/`cfgView` decode-encode round trip,
   i.e. the `hcfg` argument of `Bridge.Line.step_bridge'`.  This is one of the
-  *trusted chip-top decode interfaces* listed in `CHIPCUT_NOTES.md` §4
+  *trusted chip-top decode interfaces* listed in `notes/CHIPCUT_NOTES.md` §4
   ("the configuration decode inverse (`lineCfgOf`, `outCfgOf`) ... premises,
   not wiring bugs", §3.2).  It is provable from the range bounds of the
   `Config.line` decode (every `LineCfg` field is a `2^w`-bounded bit field or
@@ -492,7 +492,7 @@ theorem ltThreadIn_dispatch_ready (m : Machine.State) (t : Fin 6)
 
 Each field below is one input record field of `Wire.lineIn`/`Step.threadIn`
 against the machine's `ltLineIn`/`ltThreadIn`.  They are exactly the
-"remaining wiring/side condition" column of `CHIPCUT_NOTES.md` §3.4.1 for items
+"remaining wiring/side condition" column of `notes/CHIPCUT_NOTES.md` §3.4.1 for items
 2 (`lines`) and 3 (`threads`):
 
 * `sym`, `ctl` -- the `L.CTL`/`L.SYM` move picks of `Bridge.Moves.resolveMoves_pick`

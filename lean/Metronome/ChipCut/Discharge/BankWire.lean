@@ -20,10 +20,42 @@ the RTL:
 
 `MaskedZero` is the power-on/reset condition this makes necessary: the RTL
 latches reset to zero, so the machine's configuration image must be cleared in
-its implemented bits at reset (see `WIRE_BANK_NOTES.md` §4).
+its implemented bits at reset (see `notes/WIRE_BANK_NOTES.md` §4).
 -/
 
-import Metronome
+import Metronome.Config
+import Metronome.Host
+import Metronome.Compose
+import Metronome.CoreQueue
+import Metronome.Bank
+import Metronome.HostCmd
+import Metronome.CoreCtl
+import Metronome.HostMap
+import Metronome.HostRead
+import Metronome.Machine
+import Metronome.SpiPins
+import Metronome.Mem
+import Metronome.Thread
+import Metronome.Stream
+import Metronome.Units
+import Metronome.Moves
+import Metronome.Line
+import Metronome.Bridge.Thread
+import Metronome.Bridge.Mem
+import Metronome.Bridge.Host
+import Metronome.Bridge.CfgWrite
+import Metronome.Core
+import Metronome.Bridge.Units
+import Metronome.Bridge.Stream
+import Metronome.HostPins
+import Metronome.Bridge.Line
+import Metronome.Bridge.Moves
+import Metronome.Debug
+import Metronome.Bridge.Core
+import Metronome.Glue
+import Metronome.Bridge.Glue
+import Metronome.Bridge.Debug
+import Metronome.Strobes
 
 set_option autoImplicit false
 set_option linter.unusedVariables false

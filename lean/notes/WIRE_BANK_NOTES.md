@@ -88,11 +88,11 @@ Run from `lean` with Lean 4.35.0 on PATH.
 
 | Command | Exit | Wall | Evidence |
 | --- | ---: | ---: | --- |
-| `lake build Metronome.ChipCut.Discharge.BankWire` | 0 | 31.59 s | [bankwire_kernel.log](../data/raw/lean_chipcut_bank_v4_20261122/bankwire_kernel.log) |
-| `lake build Metronome.ChipCut.Proof` | 0 | 16.33 s | [bank_reset.log](../data/raw/lean_chipcut_bank_v4_20261122/bank_reset.log) |
-| `lake build Metronome.ChipCut.Discharge.MemHostCfg Metronome.ChipCut.Discharge.BankWire` | 0 | 15.22 s | [bank_discharge_final.log](../data/raw/lean_chipcut_bank_v4_20261122/bank_discharge_final.log) |
-| `lake env lean -DwarningAsError=true ../data/raw/lean_chipcut_bank_v4_20261122/check_bank_wire.lean` | 0 | 3.64 s | [bank_wire_audit.log](../data/raw/lean_chipcut_bank_v4_20261122/bank_wire_audit.log) |
-| `lake build Metronome.ChipCut.Assembly` | 1 | 96.81 s | [assembly_bank_boundary.log](../data/raw/lean_chipcut_bank_v4_20261122/assembly_bank_boundary.log) |
+| `lake build Metronome.ChipCut.Discharge.BankWire` | 0 | 31.59 s | [bankwire_kernel.log](../../data/raw/lean_chipcut_bank_v4_20261122/bankwire_kernel.log) |
+| `lake build Metronome.ChipCut.Proof` | 0 | 16.33 s | [bank_reset.log](../../data/raw/lean_chipcut_bank_v4_20261122/bank_reset.log) |
+| `lake build Metronome.ChipCut.Discharge.MemHostCfg Metronome.ChipCut.Discharge.BankWire` | 0 | 15.22 s | [bank_discharge_final.log](../../data/raw/lean_chipcut_bank_v4_20261122/bank_discharge_final.log) |
+| `lake env lean -DwarningAsError=true ../data/raw/lean_chipcut_bank_v4_20261122/check_bank_wire.lean` | 0 | 3.64 s | [bank_wire_audit.log](../../data/raw/lean_chipcut_bank_v4_20261122/bank_wire_audit.log) |
+| `lake build Metronome.ChipCut.Assembly` | 1 | 96.81 s | [assembly_bank_boundary.log](../../data/raw/lean_chipcut_bank_v4_20261122/assembly_bank_boundary.log) |
 
 The audit records elaborated statements and axiom dependencies. The bank
 proofs add no `sorryAx` or native-decision axioms. The general trace theorem

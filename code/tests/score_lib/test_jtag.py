@@ -1,5 +1,4 @@
-"""JTAG data-register scan (partial score): the TAP state path and the shifted bits at the codec level, against an
-independent IEEE 1149.1 TAP-controller model; scorec refusals recorded."""
+"""JTAG data-register scan against the independent IEEE 1149.1 TAP model."""
 import indep_more as ind
 import pytest
 from libharness import *
@@ -54,11 +53,46 @@ def test_codec_decodes_its_scan():
     assert [e for e in r.events if e[0] in ("tdi", "tdo")] == [("tdi", 0x5A), ("tdo", 0xC3)]
 
 
-def test_compiler_refusals_are_recorded():
+def test_compiled_probe_captures_exactly_eight_bits_for_every_byte():
+    from test_compiled_gaps import run_model
+
+    for tdi in range(256):
+        run_model("jtag", (tdi, tdi ^ 0xA5))
+
+
+@pytest.mark.parametrize("width", [1, 3])
+def test_compiled_probe_pads_a_short_fixed_duplex_capture(width):
+    from harness import scorec
+    from metronome2.regs import errsum
+
+    text = SRC.replace("tdi:u8", f"tdi:u{width}").replace("tdo:u8", f"tdo:u{width}")
+    c = scorec.compile_score(text, "probe", "tck=O8 tms=O9 tdi=O10 tdo=P0")
+    chip = new_chip(c)
+    chip.backdoor_write(HM["DATA_BASE"], b"\x05")
+    stream_reg(chip, 0, "LEN", 1, 2)
+    stream_rewind(chip, 0)
+    hostin(chip, 1)
+    trace = [[], [], [], []]
+    rises = clock = 0
+    for _ in range(24 * 60):
+        i = rises - clock - 9
+        tdo = (0x03 >> i) & 1 if 0 <= i < width else 0
+        uo, _, _ = chip.step(IDLE, tdo)
+        clk = pin_level(8, uo, 0)
+        rises += int(clk and not clock)
+        clock = clk
+        for signal, value in zip(trace, [clk, pin_level(9, uo, 0), pin_level(10, uo, 0), tdo]):
+            signal.append(value)
+    scan, = ind.jtag_decode(*trace)
+    assert scan["tdi"] == [(0x05 >> i) & 1 for i in range(width)] + [0]
+    assert scan["tdo"] == [(0x03 >> i) & 1 for i in range(width)] + [0]
+    r = chip.mem.streams[1]
+    assert (r.POS, r.BIDX, chip.mem.data[0x400]) == (1, 0, 0x03 & ((1 << width) - 1))
+    assert errsum(chip) == 0
+
+
+def test_device_still_requires_a_follower_template():
     import scorec
-    with pytest.raises(scorec.CompileError) as e:
-        scorec.compile_score(SRC, "probe", "tck=O8 tms=O9 tdi=O10 tdo=P0")
-    assert e.value.code == "E-UNSUPPORTED" and "dup" in str(e.value)
     with pytest.raises(scorec.CompileError) as e:
         scorec.compile_score(SRC, "device", "tck=P1 tms=P2 tdi=P3 tdo=O8", follow_period=240)
     assert e.value.code == "E-UNSUPPORTED" and "follower template" in str(e.value)

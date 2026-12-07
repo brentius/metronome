@@ -6,6 +6,7 @@ Host-side "play by ear": capture one wire (one 0/1 level per sample, default 60 
     python -m transcribe trace TRACE.txt --fs 60e6 -o out.score     # TRACE.txt: string of 0/1 characters
     python -m transcribe crc FRAMES.txt [--len W]                   # one hex frame per line; last W bytes = CRC
     python -m transcribe demo-image resident-uart.json              # Metronome v4 resident firmware
+    python -m transcribe manchester-image resident-manchester.json --reply 0x2D
 
 Run from `code/host2` (or put it on `sys.path`). The host trace workflow uses `code/score` for Score checking.
 
@@ -148,7 +149,52 @@ Known compiler gap (scorec, not this tool): a score with a `parity` field, or id
 misbehaves when compiled directly, so those round trips are checked for equivalence with the hidden score compiled
 directly rather than for exact bytes.
 
-### On-chip CRC check and reply
+## Resident Manchester demonstration
+
+Load `resident-manchester.json` with the SPI procedure above. Use a 60 MHz
+chip clock and connect the training peer to P5 (`uio[5]`). Connect a logic
+analyzer to O8 (`uo[2]`, Manchester data) and O9 (`uo[3]`, reply valid).
+
+1. Choose normal or inverted training. Hold P5 at the chosen idle level
+   during reset and image load. Normal idle is low and inverted idle is
+   high. Begin training about 10 µs after the last SPI write. A clocked
+   pattern generator or RP2350 PIO can drive the waveform. Use 60 chip
+   clocks (1 µs) per half-cell for a 500 kbit/s example.
+2. Send one MSB-first `0x96` training byte. For each bit, drive the bit
+   value for the first half-cell and its complement for the second. The
+   16 normal levels are `1001011001101001`. Invert all 16 levels for the
+   inverted run and use the same image. Return P5 to the chosen idle
+   level after the final half-cell so the capture includes the closing edge.
+3. The chip finds the first edge on P5, tests the 11 intervening spans for
+   the expected one- or two-half-cell lengths, and divides the 16-half-cell
+   training span into eight output bit cells through the line's phase
+   accumulator. It sends the image's fresh byte on O8 in the learned
+   polarity while O9 is high. Sample in the middle of each half-cell
+   starting from the rising edge of O9. O9 stays high for eight bit
+   cells. Both outputs are low outside the reply.
+4. Read `HOSTSTAT` and `HOSTOUT` as above. Status 1 reports a completed
+   reply, 2 a timing mismatch, and 3 an incomplete capture. A successful
+   read at `0x1710` gives a little-endian 16-bit training span in clock
+   cycles followed by the inversion bit. The mean bit rate is
+   `8 * 60_000_000 / span`. Individual bit cells may differ by one chip
+   clock when the learned period is fractional. Reset and reload for each
+   capture because the image uses reset values for its flags and LFSRs.
+
+Use nominal half-cells from 32 to 116 clocks (approximately 259 to
+938 kbit/s at 60 MHz). The firmware accepts a first captured interval from
+28 to 120 clocks. Each subsequent run must fall within ±14 clocks of
+the first interval multiplied by the expected run length. The measured
+total span sets the output rate. The firmware assumes Manchester coding,
+and the known first bit lets it distinguish the two polarities. The first
+edge after arming must be the beginning of training.
+Both training and reply are one-shot.
+
+The cycle-model tests cover both polarities, fractional timing, edge
+jitter, invalid timing, missing training, and randomized initial SRAM.
+The full-chip lockstep scenario `v4_manchester_reply` programs the image
+over the SPI pins and exercises an inverted 606 kbit/s training stream.
+
+## On-chip CRC check and reply
 
 `crc-image` loads three decoded training frames and a new payload into data
 SRAM. Supply one hex frame per line, including the check field. Use three

@@ -38,7 +38,7 @@ Two host-selected (or two core-selected) byte strobes of one 13-bit register in 
 same cycle are not machine-representable (`hSH`/`hSC`).  Program-memory *contents*
 and `captureEvent`'s record are outside this file, as is `dbgNext`'s
 `FREEZE`/`FRZD` bookkeeping (the cut's `Ctrl` has no `FREEZE` register).
-See `BRIDGE_GLUE_DEBUG_NOTES.md` §2.
+See `notes/BRIDGE_GLUE_DEBUG_NOTES.md` §2.
 -/
 
 set_option autoImplicit false

@@ -240,7 +240,124 @@ def crc_reply():
     return s
 
 
+def manchester_reply():
+    """Learn the clock and polarity from the raw training pin after a real SPI load."""
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "host2"))
+    from metronome2_tools.asm import assemble_text
+    from metronome2_tools.image import host_writes
+    from transcribe.fw_manchester import RESULT, source
+
+    s = Scn("v4_manchester_reply")
+    s.uio = 1 << 5
+    s.reset()
+    reply = 0x2D
+    for address, data, _ in host_writes(assemble_text(source(reply))):
+        s.write(address, data)
+    s.idle(128)
+
+    # A 606 kbit/s inverted 0x96 preamble. Quantise a 49.5-clock half-cell
+    # against the input sampling grid, then return the pin high.
+    half_index = 0
+    for bit in (1, 0, 0, 1, 0, 1, 1, 0):
+        for level in (1 - bit, bit):
+            s.uio = level << 5
+            s.idle(round((half_index + 1) * 49.5) - round(half_index * 49.5))
+            half_index += 1
+    tx = []
+
+    def observe(_tick, outputs):
+        tx.append(outputs[0])
+        return 1 << 5
+
+    s.uio = observe
+    s.idle(4500)
+    s.read(HM["DATA_BASE"] + RESULT, 3)
+    s.read(HM["CTRL_BASE"], 9)
+
+    def check(model):
+        assert model.host.OUTV and model.host.OUTB == 1
+        assert model.mem.data[RESULT:RESULT + 3] == b"\x18\x03\x01"
+        line = model.lines[0]
+        assert (line.INC, line.MOD, line.T) == (8, 792, [0xFFFF, 396, 0xFFFF])
+        assert not any(line.TAPMISS for line in model.lines)
+        assert not any(thread.LATE or thread.OVR for thread in model.threads)
+        assert not any(stream.STARVED for stream in model.mem.streams)
+        assert not (model.ctrl.CWOVR or model.ctrl.CONFLICT or model.ctrl.MEMHAZ or model.contract_violations)
+        frame = [(uo >> 2) & 1 for uo in tx if uo & 8]
+        assert len(frame) == 8 * 99
+        result = 0
+        for i in range(0, len(frame), 99):
+            first, second = frame[i + 24], frame[i + 74]
+            assert first != second
+            result = (result << 1) | second  # Inverted display polarity.
+        assert result == reply
+
+    s.check = check
+    return s
+
+
+def uart_spi_bridge():
+    """Forward four live UART bytes through SRAM and drop the fifth."""
+    here = Path(__file__).resolve()
+    host = here.parents[2] / "host2"
+    sys.path[:0] = [str(host), str(here.parents[1] / "checkers")]
+    from metronome2_tools.asm import assemble_file
+    from metronome2_tools.image import host_writes
+    from protocols import spi_decode, uart_encode
+
+    s = Scn("v4_uart_spi_bridge")
+    s.uio = 1
+    s.reset()
+    image = assemble_file(host / "examples" / "uart_spi_bridge.mas")
+    for address, data, _ in host_writes(image):
+        s.write(address, data)
+
+    payload = bytes((0xA5, 0x00, 0xFF, 0x3C, 0x51))
+    bit_clocks, lead = 500, 1000
+    stimulus = uart_encode(payload, bit_clocks, idle_cycles=lead) + [1] * 6000
+    tx = []
+    begin = len(s.steps)
+
+    def drive(tick, outputs):
+        tx.append(outputs[0])
+        return stimulus[tick - begin]
+
+    s.uio = drive
+    s.idle(len(stimulus))
+    s.uio = 1
+    s.read(HM["DATA_BASE"], 4)
+    s.read(HM["CTRL_BASE"], 9)
+
+    def check(model):
+        cs_n = [(uo >> 4) & 1 for uo in tx]
+        mosi = [(uo >> 3) & 1 for uo in tx]
+        sck = [(uo >> 2) & 1 for uo in tx]
+        transactions = spi_decode(sck, mosi, [0] * len(sck), cs_n)
+        assert [spi_tx for spi_tx, _ in transactions] == [[v] for v in payload[:4]]
+        cs_falls = [t for t in range(1, len(tx)) if cs_n[t - 1] and not cs_n[t]]
+        cs_rises = [t for t in range(1, len(tx)) if not cs_n[t - 1] and cs_n[t]]
+        assert len(cs_falls) == len(cs_rises) == 4
+        assert all(not clock or not cs for clock, cs in zip(sck, cs_n))
+        for n, (first, last) in enumerate(zip(cs_falls, cs_rises)):
+            edges = [t for t in range(first, last) if not sck[t - 1] and sck[t]]
+            assert len(edges) == 8
+            assert all(b - a == bit_clocks for a, b in zip(edges, edges[1:]))
+            next_start = lead + (n + 1) * 10 * bit_clocks
+            next_end = next_start + 10 * bit_clocks
+            assert min(last, next_end) - max(first, next_start) > 1000
+        assert model.mem.data[:4] == payload[:4]
+        assert model.host.OUTV and model.host.OUTB == 0xE3
+        assert not any(line.TAPMISS for line in model.lines)
+        assert not any(thread.LATE or thread.OVR for thread in model.threads)
+        assert not any(stream.STARVED for stream in model.mem.streams)
+        assert not (model.ctrl.CWOVR or model.ctrl.CONFLICT or model.ctrl.MEMHAZ or model.contract_violations)
+
+    s.check = check
+    return s
+
+
 DIRECTED_V4 = {
     "v4_config_write": config_write, "v4_replay": replay, "v4_stage1": stage1,
     "v4_stage2": stage2, "v4_uart_reply": lambda: stage2(reply=0x42), "v4_crc_reply": crc_reply,
+    "v4_manchester_reply": manchester_reply, "v4_uart_spi_bridge": uart_spi_bridge,
 }

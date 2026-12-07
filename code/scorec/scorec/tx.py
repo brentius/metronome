@@ -8,12 +8,14 @@ next step, whose enter burst stages the first beat after the loop.
 """
 from __future__ import annotations
 
-from score.model import DATA_SYMBOL
+from itertools import groupby
+
+from score.model import DATA_SYMBOL, expand_wave, nseg, pulled_level
 
 from .ctx import CONST_BASE, RX_BASE, TX_BASE, Ctx, emit_init_thread, emit_out_pins, emit_threads
 from .emit import imm
 from .flatten import Step, crc_range, field_bits, gap_beats
-from .plan import CompileError
+from .plan import CompileError, wire_idle
 
 
 def _rev(v, w):
@@ -34,13 +36,34 @@ class TxGen:
         # Runtime shifter state.  Reset LEN=0 means eight bits, LSB first.
         self.cfg_sh: dict = {"SH0": (8, False)}
         self.crc = None              # CrcDecl of the frame's crc field
+        self.crc_reload = []
         self.covered: set = set()    # field names fed to the LFSR
         self.stream_tx = False
         self.const_bytes = b""
+        self.const_steps = 0
+        self.const_remaining = 0
         self.mailbox = False
         self.dup = None              # (own field step, peer field step) of a || pair
+        self.dup_width = None        # fixed duplex capture length (None for stream-delimited SPI)
         self.hk: list = []           # housekeeping moves, one per idle beat after the frame
         self.fuse_first = False
+        bits = x.score.bits
+        self.differential = bits.differential
+        self.stuff = bits.stuff
+        self.run_counters = {}
+        if self.stuff:
+            _, limit, kind = self.stuff
+            if not 1 <= limit <= 65535:
+                raise CompileError("E-UNSUPPORTED", "stuffing run length must fit a 16-bit counter")
+            counted = {"ones": (1,), "zeros": (0,), "equal": (0, 1)}[kind]
+            self.run_counters = {v: i + 1 for i, v in enumerate(counted)}
+        self.ref_wire = None
+        if self.differential is not None:
+            sd = x.score.symbol(DATA_SYMBOL)
+            if sd and sd.params:
+                self.ref_wire = next((w for w, wave, _ in sd.waves if sd.params[0] in wave), None)
+            if not x.txp or self.ref_wire not in x.txp.wires:
+                raise CompileError("E-UNSUPPORTED", "differential coding needs a driven data symbol reference wire")
 
     # ---- helpers ------------------------------------------------------------------------------------------------
     def lab(self, tag=""):
@@ -57,6 +80,8 @@ class TxGen:
         return t.family_codes[(0,)], t.family_codes[(1,)]
 
     def cnt(self, p):
+        if not 0 <= p <= 65535:
+            raise CompileError("E-UNSUPPORTED", "repeat length exceeds a 16-bit beat counter")
         c = self.c
         c.i([imm(p & 0xFF, "CNT0.LO")])
         if p > 255:
@@ -72,14 +97,14 @@ class TxGen:
             return ["ZERO -> FLAGS.CLR"]
         return []
 
-    def stage(self, src, guard, extra=(), invert=False, loop_label=None):
+    def stage(self, src, guard, extra=(), invert=False, loop_label=None, physical=False):
         """Instructions that stage the coded bit read from port `src` (`guard`: the same bit as a condition).
 
         L.DBIT writes symbol bit 0 only, so it is used when the two data codes differ in that bit alone and the
         staged symbol already has the data kind; otherwise the code of bit 0 is written and L.XOR flips it."""
         c = self.c
         c0, c1 = self.codes()
-        invert = bool(invert) ^ bool(self.x.score.bits.invert)   # `bits ..., invert` complements every coded bit (6)
+        invert = bool(invert) ^ (not physical and bool(self.x.score.bits.invert))
         a, b = (c1, c0) if invert else (c0, c1)           # staged code for bit value 0 / 1
         # the inverted single-bit form costs two moves; with two extra moves it would exceed 3 per instruction
         if (a ^ b) == 1 and not ((a & 1) and len(extra) > 1):
@@ -99,6 +124,84 @@ class TxGen:
             c.i([f"? {imm(a ^ b, 'L.XOR')}", *extra], when=guard)
             self.kind_bit = True
 
+    def reset_run(self, counter, guard=None, pred=""):
+        limit = self.stuff[1]
+        self.c.i([pred + imm(limit & 255, f"CNT{counter}.LO")], when=guard)
+        if limit > 255:
+            self.c.i([pred + imm(limit >> 8, f"CNT{counter}.HI")], when=guard)
+
+    def reset_coding(self, symbol=None):
+        for counter in self.run_counters.values():
+            self.reset_run(counter)
+        if self.ref_wire is None:
+            return
+        score = self.x.score
+        if symbol is None:
+            wire = score.wire(self.ref_wire)
+            level = wire_idle(score, wire)
+            if level == "z":
+                level = str(pulled_level(wire))
+        else:
+            # A bypass updates the reference only for an explicit final level
+            # on the coding wire. Unspecified, unknown and held levels keep it.
+            sdef = score.symbol(symbol.name)
+            drive = next(((wave, pos) for w, wave, pos in sdef.waves if w == self.ref_wire), None)
+            if drive is None:
+                return
+            raw = expand_wave(drive[0], sdef.params, symbol.args, nseg(score.clock_for()), drive[1])
+            level = next((v for v in reversed(raw) if v != "."), None)
+        if level in ("0", "1", "z"):
+            self.c.i([imm(int(level != "0"), "ACC.LD")], note="reset differential reference")
+
+    def physical_bit(self, src, guard, extra=(), invert=False, literal=None):
+        if self.differential is None:
+            if literal is None:
+                self.stage(src, guard, extra, invert=invert)
+            else:
+                self.c.i([imm(self.codes()[literal ^ int(self.x.score.bits.invert)], "L.SYM")])
+                self.kind_bit = True
+            return
+        # ACC holds the physical reference, so the final inversion cancels when toggling.
+        if literal is None:
+            pred = "?" if self.differential ^ int(invert) else "!"
+            self.c.i([f"{pred} #1 -> ACC.XOR"], when=guard)
+        elif literal == self.differential:
+            self.c.i(["#1 -> ACC.XOR"])
+        self.kind_bit = False
+        self.stage("ACC", "ACC.Z", extra, invert=True, physical=True)
+
+    def coded_stage(self, src, guard, extra=(), invert=False, loop_label=None, literal=None):
+        if not self.stuff and self.differential is None and literal is None:
+            self.stage(src, guard, extra, invert=invert, loop_label=loop_label)
+            return
+        c = self.c
+        if loop_label:
+            c.label(loop_label)
+        if self.stuff:
+            resume = loop_label or self.lab("bit")
+            if not loop_label:
+                c.label(resume)
+            for bit, counter in self.run_counters.items():
+                data = self.lab("data")
+                c.i([], goto=data, jmode="ifnot", jcond=f"CNT{counter}.Z")
+                stuffed = self.stuff[0]
+                self.physical_bit(None, None, literal=1 - bit if stuffed is None else stuffed)
+                self.reset_run(counter)
+                c.i([], goto=resume, pause=True)
+                c.label(data)
+            for bit, counter in self.run_counters.items():
+                if literal is None:
+                    pred = "?" if bit ^ int(invert) else "!"
+                    c.i([f"{pred} ZERO -> CNT{counter}.DEC"], when=guard)
+                    self.reset_run(counter, guard, "!" if pred == "?" else "?")
+                elif literal == bit:
+                    c.i([f"ZERO -> CNT{counter}.DEC"])
+                else:
+                    self.reset_run(counter)
+            # Either the prior data class or a bypass class can reach this point.
+            self.kind_bit = False
+        self.physical_bit(src, guard, extra, invert, literal)
+
     def check(self, label, jcond=None, counter=False):
         c = self.c
         if counter:
@@ -113,6 +216,7 @@ class TxGen:
         code = x.txp.code_of[name]
         c.label(self.lab())
         g = self.gate_move()
+        self.reset_coding(s)
         if s.count == 1:
             c.i([imm(code, "L.SYM"), *g], pause=True, note=f"stage {name}")
         else:
@@ -148,7 +252,7 @@ class TxGen:
                 c.i(["ZERO -> SH0.SH"], note="align a narrow msb-first field")
         ll = self.lab("l")
         extra = ["ZERO -> SH0.SH"] + ([f"SH0.O -> LF{feed}.ST"] if feed is not None else [])
-        self.stage("SH0.O", "SH0.OUT", extra, loop_label=ll)
+        self.coded_stage("SH0.O", "SH0.OUT", extra, loop_label=ll)
         self.check(ll, jcond="SH0.DONE")
 
     def stream_field(self, s: Step, w, feed, variable):
@@ -161,73 +265,127 @@ class TxGen:
         ll = self.lab("l")
         extra = ["ZERO -> S0.ADV"] + ([f"S0.BIT -> LF{feed}.ST"] if feed is not None else [])
         if variable:
-            self.stage("S0.BIT", "S0.BIT", extra, loop_label=ll)
+            self.coded_stage("S0.BIT", "S0.BIT", extra, loop_label=ll)
             self.check(ll, jcond="S0.END")
         else:
             p = w - 1
             if p:
                 self.cnt(p)
-            self.stage("S0.BIT", "S0.BIT", extra, loop_label=ll)
+            self.coded_stage("S0.BIT", "S0.BIT", extra, loop_label=ll)
             if p:
                 self.check(ll, counter=True)
             else:
                 c.i([], pause=True)
 
-    def star_duplex(self, s: Step):
-        """`{ own || peer }*`: one stream bit staged per beat until the stream ends; the capture thread (core 1) is
-        gated by flag 0, which this state machine keeps equal to 'the beat on the wire carries a data bit'."""
+    def duplex(self, s: Step, variable):
+        """A duplex pair uses separate TX/RX streams and a dedicated capture thread."""
         x, c = self.x, self.c
-        if len(s.body) != 1 or s.body[0].kind != "dup":
-            raise CompileError("E-UNSUPPORTED", "a repeated block must be one '||' pair of byte fields")
-        side = s.body[0].sides
+        if self.dup or (variable and self.stream_tx) or self.const_bytes or not x.rxp:
+            raise CompileError("E-UNSUPPORTED", "'||' needs both streams and a sampled peer bit")
+        side = s.sides
         own = [t for t in side if len(t) == 1 and t[0].kind == "field" and t[0].owner == x.role]
         peer = [t for t in side if len(t) == 1 and t[0].kind == "field" and t[0].owner != x.role]
         if not own or not peer:
             raise CompileError("E-UNSUPPORTED", "'||' sides must be one field each")
         f_own, f_peer = own[0][0], peer[0][0]
-        if (field_bits(f_own) or 0) % 8:
-            raise CompileError("E-UNSUPPORTED", "'||' fields must be a whole number of bytes")
+        width = field_bits(f_own)
+        if not width or width != field_bits(f_peer) or (variable and width % 8):
+            raise CompileError("E-UNSUPPORTED", "'||' needs equal fixed widths (whole bytes in a repeated pair)")
+        if any(t.f.value is not None or t.f.expect is not None for t in (f_own, f_peer)):
+            raise CompileError("E-UNSUPPORTED", "computed or checked '||' fields are not compiled")
         self.dup = (f_own, f_peer)
         self.stream_tx = True
-        x.host["tx_stream"] = {"stream": 0, "base": TX_BASE, "fields": [f_own.f.name]}
+        if x.host["tx_stream"] is None:
+            x.host["tx_stream"] = {"stream": 0, "base": TX_BASE, "fields": []}
+        x.host["tx_stream"]["fields"].append(f_own.f.name)
         x.host["rx_stream"] = {"stream": 1, "base": RX_BASE, "fields": [f_peer.f.name]}
         c.label(self.lab())
+        if not variable:
+            if width > 8 * (RX_BASE - TX_BASE):
+                raise CompileError("E-FIT-RAM", "fixed duplex field exceeds the TX stream's RAM region")
+            sample = [t for t in x.taps if "sample" in t.why][-1]
+            if sample.T // x.clk.inc < 5:
+                raise CompileError("E-TIME-IO", "'||' capture tap leaves fewer than five cycles to open its gate")
+            self.dup_width = width
+            x.host["rx_stream"]["layout"] = f"{width} bits per frame in wire order, padded to a byte"
+            self.stage("S0.BIT", "S0.BIT", ["ZERO -> S0.ADV"])
+            c.i([], pause=True)
+            c.i(["ZERO -> FLAGS.SET"], note="first duplex bit is on the pins")
+            if width > 1:
+                if width > 2:
+                    self.cnt(width - 2)
+                ll = self.lab("dup")
+                self.stage("S0.BIT", "S0.BIT", ["ZERO -> S0.ADV"], loop_label=ll)
+                if width > 2:
+                    self.check(ll, counter=True)
+                else:
+                    c.i([], pause=True)
+            return
         # enter: stage the first bit (the previous beat is not a data beat)
         self.stage("S0.BIT", "S0.BIT", ["ZERO -> S0.ADV"])
         ll = self.lab("l")
         self.check(ll, jcond="S0.END")        # loops when the stream goes on; falls through when it ends after one bit
         # loop: the previous beat was a data beat
-        saved = self.kind_bit
         self.stage("S0.BIT", "S0.BIT", ["ZERO -> S0.ADV", "ZERO -> FLAGS.SET"], loop_label=ll)
         self.check(ll, jcond="S0.END")
         self.kind_bit = True
         self.gate = 2
 
     def const_step(self, s: Step):
-        x, c = self.x, self.c
-        if not s.data or s.bits:
-            raise CompileError("E-UNSUPPORTED", "const bits other than whole bytes are not compiled yet")
+        c = self.c
+        if s.bits:
+            for bit, run in groupby(s.bits):
+                count = sum(1 for _ in run)
+                if count == 1:
+                    self.coded_stage(None, None, literal=bit)
+                    c.i([], pause=True)
+                else:
+                    self.cnt(count - 1)
+                    loop = self.lab("const")
+                    self.coded_stage(None, None, literal=bit, loop_label=loop)
+                    self.check(loop, counter=True)
+            return
+        if not s.data:
+            return
+        if self.dup:
+            raise CompileError("E-UNSUPPORTED", "const bytes and '||' need the same stream")
         self.const_bytes += s.data
+        if len(self.const_bytes) > 2048 - CONST_BASE:
+            raise CompileError("E-FIT-RAM", "constant bytes exceed the reserved data RAM region")
         c.label(self.lab())
         ll = self.lab("l")
-        self.stage("S1.BIT", "S1.BIT", ["ZERO -> S1.ADV"], loop_label=ll)
-        self.check(ll, jcond="S1.END")
+        if self.const_steps > 1:
+            self.cnt(8 * len(s.data) - 1)
+        self.coded_stage("S1.BIT", "S1.BIT", ["ZERO -> S1.ADV"], loop_label=ll)
+        if self.const_steps == 1:
+            self.check(ll, jcond="S1.END")
+        else:
+            self.check(ll, counter=True)
+        self.const_remaining -= 1
+        if not self.const_remaining:
+            self.hk.append("#1 -> S1.CTL")
 
     def crc_step(self, s: Step):
-        x, c = self.x, self.c
+        c = self.c
         d = self.crc
         inv = d.xorout == (1 << d.width) - 1
         c.label(self.lab())
-        self.cnt(d.width - 1)
+        if d.width > 1:
+            self.cnt(d.width - 1)
         ll = self.lab("l")
-        self.stage("LF0.O", "LF0.OUT", ["LF0.O -> LF0.ST"], invert=inv, loop_label=ll)
-        self.check(ll, counter=True)
+        self.coded_stage("LF0.O", "LF0.OUT", ["LF0.O -> LF0.ST"], invert=inv, loop_label=ll)
+        if d.width > 1:
+            self.check(ll, counter=True)
+        else:
+            c.i([], pause=True)
+        self.hk.extend(self.crc_reload)
 
     def gap_step(self, s: Step):
         """Idle beats.  Housekeeping moves (LFSR reload, stream rewind) take one of the first idle beats each."""
         x, c = self.x, self.c
         n = gap_beats(s, x.clk.period)
         hk = self.hk
+        self.reset_coding()
         if n == 0 and not hk:
             return
         c.label(self.lab("g"))
@@ -278,7 +436,7 @@ def prepass(x: Ctx, g: TxGen):
     if crc_steps:
         s = crc_steps[0]
         d = x.crc_decl(s.f.type.crc)
-        if not (d.refin == d.refout == (x.order == "lsb")):
+        if (s.f.type.order or x.order) != x.order or not (d.refin == d.refout == (x.order == "lsb")):
             raise CompileError("E-UNSUPPORTED", f"crc '{d.name}': refin/refout must equal the bit order "
                                                 f"({x.order} first) to run on the LFSR bit-serially")
         full = (1 << d.width) - 1
@@ -289,10 +447,10 @@ def prepass(x: Ctx, g: TxGen):
         init = _rev(d.init, d.width)
         for k in range((d.width + 7) // 8):
             byte = (init >> (8 * k)) & 0xFF
-            g.hk.append(imm(byte, f"LF0.B{k}"))
-            x.init_moves.append(imm(byte, f"LF0.B{k}"))
-    if any(s.kind == "const" for s in frame):
-        g.hk.append("#1 -> S1.CTL")
+            move = imm(byte, f"LF0.B{k}")
+            g.crc_reload.append(move)
+            x.init_moves.append(move)
+    g.const_remaining = g.const_steps = sum(s.kind == "const" and bool(s.data) for s in frame)
 
 
 def gen_tx(x: Ctx) -> TxGen:
@@ -314,10 +472,12 @@ def gen_tx(x: Ctx) -> TxGen:
     mailbox_frame = any(s.kind == "field" and s.f.type.kind not in ("crc", "parity", "bytes")
                         and (field_bits(s) or 99) <= 8 for s in steps)
     first = steps[0] if steps else None
-    g.fuse_first = bool(first and first.kind == "sym" and first.count == 1 and mailbox_frame)
+    g.fuse_first = bool(first and first.kind == "sym" and first.count == 1 and mailbox_frame
+                        and not g.stuff and g.differential is None)
     c.label("frame")
+    g.reset_coding()
     for i, s in enumerate(steps):
-        if s.owner != x.role and s.kind not in ("gap", "star"):
+        if s.owner != x.role and s.kind not in ("gap", "star", "dup"):
             raise CompileError("E-UNSUPPORTED", f"step '{s.describe()}' is owned by {s.owner}; the sender template "
                                                 f"transmits only its own steps")
         if i == 1 and g.fuse_first:
@@ -329,9 +489,16 @@ def gen_tx(x: Ctx) -> TxGen:
         elif s.kind == "gap":
             g.gap_step(s)
         elif s.kind == "star":
-            g.star_duplex(s)
+            if len(s.body) != 1 or s.body[0].kind != "dup":
+                raise CompileError("E-UNSUPPORTED", "a repeated block must be one '||' pair of byte fields")
+            g.duplex(s.body[0], variable=True)
+        elif s.kind == "dup":
+            g.duplex(s, variable=False)
         elif s.kind == "field":
             t = s.f.type
+            if g.stuff or g.differential is not None:
+                if (t.order or x.order) != x.order:
+                    raise CompileError("E-UNSUPPORTED", f"coded field '{s.f.name}' overrides the score's bit order")
             if t.kind in ("crc", "parity"):
                 g.crc_step(s)
             elif s.f.value is not None or s.f.expect is not None:
@@ -364,7 +531,7 @@ def finish_tx(x: Ctx, g: TxGen):
     t = x.txp
     needs_go = not g.mailbox
     c.label("idle")
-    clr = ["ZERO -> FLAGS.CLR"] if g.dup else []
+    clr = ["ZERO -> FLAGS.CLR"] if g.dup and g.dup_width is None else []
     if g.fuse_first:
         first = x.frame[0]
         name = f"{first.name}({','.join(map(str, first.args))})" if first.args else first.name
@@ -408,10 +575,26 @@ def finish_tx(x: Ctx, g: TxGen):
         x.b.cfg.append(f".data {CONST_BASE} " + " ".join(f"0x{b:02X}" for b in g.const_bytes))
         x.host["const_stream"] = {"stream": 1, "base": CONST_BASE, "len": len(g.const_bytes)}
     if g.dup:
-        x.b.block(".stream 1", ["mode rx", f"order {'msb' if x.msb else 'lsb'}", f"start {RX_BASE}", "len 0"])
+        capacity = 0 if g.dup_width is None else CONST_BASE - RX_BASE
+        x.b.block(".stream 1", ["mode rx", f"order {'msb' if x.msb else 'lsb'}", f"start {RX_BASE}", f"len {capacity}"])
         samp = [tp for tp in x.taps if "sample" in tp.why][-1]
-        x.b.cores[1].label("rx")
-        x.b.cores[1].i(["? L.IN -> S1.RX"], when="F0", pause=True, goto="rx", note="capture while flag 0 (data beats)")
+        rx = x.b.cores[1]
+        rx.label("rx")
+        if g.dup_width is None:
+            rx.i(["? L.IN -> S1.RX"], when="F0", pause=True, goto="rx", note="capture while flag 0 (data beats)")
+        else:
+            rx.i([], goto="rx_start", jmode="if", jcond="F0")
+            rx.i([], goto="rx", pause=True)
+            rx.label("rx_start")
+            rx.i([imm(g.dup_width & 255, "CNT2.LO")])
+            if g.dup_width > 255:
+                rx.i([imm(g.dup_width >> 8, "CNT2.HI")])
+            rx.label("rx_bit")
+            rx.i(["L.IN -> S1.RX", "ZERO -> CNT2.DEC"])
+            rx.i([], goto="rx_bit", jmode="ifnot", jcond="CNT2.Z", pause=True)
+            if g.dup_width % 8:
+                rx.i(["#2 -> S1.CTL"], note="flush the fixed-width field's partial byte")
+            rx.i(["ZERO -> FLAGS.CLR"], goto="rx", pause=True)
         threads.append((1, 1, 0, f"L0.TAP{samp.idx}", "rx"))
     if g.crc:
         d = g.crc

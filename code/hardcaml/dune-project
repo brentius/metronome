@@ -1,0 +1,5 @@
+(lang dune 3.11)
+
+(name hardcaml_metronome)
+
+(generate_opam_files false)

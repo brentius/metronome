@@ -22,7 +22,7 @@ fail-closed and proves the generated `rtl*` definitions equal to the
 specifications below.  Everything here is written from the specification text,
 not from the RTL.  Where the RTL is more explicit than the text (the frozen
 branch of `DC`, the byte-split host/CW priority) the difference is recorded in
-`DEBUG_NOTES.md`.
+`README.md` ("Chip-top debug, pin-replay, program-memory and reset cut").
 
 ## Cycle boundary
 

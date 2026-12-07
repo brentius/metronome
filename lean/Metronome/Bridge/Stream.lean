@@ -20,7 +20,7 @@ three way request bridge (none / word read / byte or word write) are *not*
 delivered.  The cut's `STARVED` event in a frozen cycle (`starveEvent` is not
 gated by `FRZ`), and the cut's use of `NB` as the frozen-landing holding slot
 against the machine's `WB`/`NB` usage, are two places where the two readings
-differ in representation; both are reported in `BRIDGE_UNITS_STREAM_NOTES.md`
+differ in representation; both are reported in `notes/BRIDGE_UNITS_STREAM_NOTES.md`
 with the SPEC clause and the two readings.  `cutReq` below records the request
 map the request bridge would use.
 
@@ -1062,7 +1062,7 @@ theorem starved_step_unfrozen (cap : Bool) (s : Stream.State) (i : Stream.Input)
 The ten scalar registers are bridged for every unfrozen cycle.  The replay
 buffer slots need `BufRel`; its preservation is *not* proved here: the
 `WB`/`NB` representation differs in the replay landing and `apply` corners
-(see `BRIDGE_UNITS_STREAM_NOTES.md`). -/
+(see `notes/BRIDGE_UNITS_STREAM_NOTES.md`). -/
 
 /-- **The unfrozen register step, scalar fragment.**  With `FRZ = 0`, the cut's
 ten scalar registers step to the machine's registers under `AbsRelB`. -/

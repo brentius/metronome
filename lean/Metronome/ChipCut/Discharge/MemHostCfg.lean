@@ -7,11 +7,11 @@ the memory/config contents as **current-state wiring obligations**, and proves
 each field from `ChipRel`/`Inv`/the active reset sample plus the named wiring
 facts that are not yet available as lemmas of the component bridges (one
 `<field>_open_*` hypothesis per remaining obligation; see
-`DISCHARGE_MEMHOSTCFG_NOTES.md`).
+`notes/DISCHARGE_MEMHOSTCFG_NOTES.md`).
 
 The machine's per-cycle quantities are projected out of `Machine.runStep`'s
 inline `let` chain by the `mhc*` definitions below (the projection functions
-`CHIPCUT_NOTES.md` §3.4 said were missing), each with a `rfl`-level projection
+`notes/CHIPCUT_NOTES.md` §3.4 said were missing), each with a `rfl`-level projection
 lemma.  The cut-side inputs are the `Wire.lean` definitions.
 
 No `sorry`, no `native_decide`.

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import binascii
 
+from extension_cases import EXTENDED_CASES, load
+
 
 def packed(bits, lsb=False):
     assert len(bits)%8==0, f'non-byte-aligned data: {len(bits)} bits'
@@ -36,6 +38,8 @@ def crc_usb(data):
 def validate(name,words):
     """Decode actual observed pin cells and enforce this case's fixed payload."""
     assert words, 'empty wire trace'
+    if name in EXTENDED_CASES:
+        return load(name, "decode").decode(words)
     if name=='uart':
         b=[w&1 for w in words]
         assert b[:2]==[1,1]
@@ -129,8 +133,8 @@ def validate(name,words):
         return {'dr_shift_bits':len(scan),'final_tap_state':state,'scope':'TCK/TMS/TDI playback; no TDO target'}
     if name=='swd':
         samples=edges(words)
-        # This bounded request follows four idle clocks.
-        assert samples[:4]==[1]*4 and len(samples)>=12
+        # This bounded request follows four idle clocks (SWDIO=0).
+        assert samples[:4]==[0]*4 and len(samples)>=12
         req=samples[4:12]
         assert req[0]==1 and req[6:]==[0,1], 'SWD start/stop/park error'
         assert (sum(req[1:5])&1)==req[5], 'SWD request parity error'
@@ -147,7 +151,11 @@ def validate(name,words):
         assert data==0x5a, f'PS/2 data {data:#x}'
         return {'byte_hex':f'{data:02x}'}
     if name=='can':
-        raw=[]; previous=None; run=0; i=0
+        i=0
+        while i<len(words) and (words[i]&1)==1:
+            i+=1
+        assert i>=1, 'CAN missing recessive idle before SOF'
+        raw=[]; previous=None; run=0
         while len(raw)<42:
             assert i<len(words), 'truncated CAN frame'
             b=words[i]&1; i+=1; raw.append(b)
@@ -192,3 +200,19 @@ def validate(name,words):
         assert data==bytes.fromhex('55d53c'), data.hex()
         return {'payload_hex':data.hex()}
     raise AssertionError(f'No independent decoder for {name}')
+
+
+def verify_decoder_negative_control(name, words):
+    """Reject one protocol-aware mutation of the observed wire, when defined."""
+    if name not in EXTENDED_CASES:
+        return None
+    decoder = load(name, "decode")
+    index, mask = decoder.NEGATIVE_CONTROL
+    assert -len(words) <= index < len(words) and 0 < mask < 16, f"{name}: invalid decoder mutation"
+    modified = list(words)
+    modified[index] ^= mask
+    try:
+        decoder.decode(modified)
+    except AssertionError:
+        return True
+    raise AssertionError(f"{name}: decoder accepted corrupted cell {index} (XOR {mask:#x})")

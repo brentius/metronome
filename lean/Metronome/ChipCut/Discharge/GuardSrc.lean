@@ -6,7 +6,7 @@ Round b: after the `Wire.lean` fix (`sourcesOf.sBit`/`sByte`/`guardsOf.sBit` use
 `ChipRel`, `Inv`, `runRst s pin = true` and the global string-table facts
 (`GuardTable`, `SrcTable`).
 
-Layers (as recorded in `DISCHARGE_COREUNITS_NOTES.md` §2):
+Layers (as recorded in `notes/DISCHARGE_COREUNITS_NOTES.md` §2):
 
 1. **leaf equalities** — `sourcesOf`, `guardsOf` and `lineGuardsOf` of the cut
    (`Wire.lean`) against `Bridge.Glue.{sources,guards,lineGuards}Of` of the

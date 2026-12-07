@@ -1,0 +1,27 @@
+opam-version: "2.0"
+name: "hardcaml_metronome"
+version: "0.1.0"
+synopsis: "Hardcaml twin of the Metronome md2_line block and an OCaml DSL for Metronome .score files"
+description: """
+A cycle-for-cycle Hardcaml re-implementation of src/md2_line.v (Metronome line: beat
+generator, hold, follower re-alignment, three taps with FIRED/TAPMISS, capture/snapshot/LUT
+input symbol, staged/committed output symbol with the D28 start commit), a Cyclesim test
+suite, a Verilog emitter for Yosys/EQY equivalence against the hand-written RTL, and a small
+typed OCaml DSL that renders Metronome .score protocol specifications.
+"""
+maintainer: "Metronome ASIC project"
+authors: "Metronome ASIC project"
+license: "Apache-2.0"
+depends: [
+  "ocaml" {>= "5.1"}
+  "dune" {>= "3.11"}
+  "base" {>= "v0.17" & < "v0.18"}
+  "stdio" {>= "v0.17" & < "v0.18"}
+  "hardcaml" {>= "v0.17" & < "v0.18"}
+  "ppx_hardcaml" {>= "v0.17" & < "v0.18"}
+  "alcotest" {with-test & >= "1.7"}
+]
+build: [
+  ["dune" "build" "-p" name "-j" jobs]
+  ["dune" "runtest" "-p" name "-j" jobs] {with-test}
+]

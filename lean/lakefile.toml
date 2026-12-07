@@ -5,6 +5,10 @@ moreLeanArgs = ["-DwarningAsError=true"]
 
 [[lean_lib]]
 name = "Metronome"
+# Compile every module to a shared library so `native_decide` instance checks
+# (Metronome/E2E/*Fast*.lean) run the machine spec natively instead of through
+# the IR interpreter: ~10-30x faster (BOTS/PLANS/LEAN_E2E_PLAN.md, 2026-11-27).
+precompileModules = true
 
 [[lean_exe]]
 name = "machine-sim"

@@ -1,0 +1,7 @@
+(tests
+ (names test_md2_line test_score_dsl)
+ (flags
+  (:standard -w -40-41-42))
+ (libraries base stdio hardcaml hardcaml_metronome alcotest)
+ (deps
+  (glob_files ../scores/*.score)))

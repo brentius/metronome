@@ -12,8 +12,8 @@ from fractions import Fraction
 
 from . import _paths  # noqa: F401
 from score.analysis import fields_in, kind_of
-from score.ast import (AsmBlock, Assign, Choice, ConstBits, ConstBytes, Dup, Every, Field, Gap, If, Num, Ref, Rep, Retry, Seq,
-                       Switch, Turnaround, Within)
+from score.ast import (AsmBlock, Assign, Choice, ConstBits, ConstBytes, Dup, Every, Field, Gap, If, Name, Num, Ref, Rep,
+                       Retry, Seq, Switch, Turnaround, Within)
 from score.model import qty_cycles
 
 from .plan import CompileError
@@ -21,7 +21,7 @@ from .plan import CompileError
 
 @dataclass
 class Step:
-    kind: str                # sym | const | field | gap | dup | star | event | every
+    kind: str                # sym | const | field | gap | dup | star | event | every | switch
     owner: str | None = None
     name: str | None = None            # symbol name / field name / event name
     args: tuple = ()
@@ -30,9 +30,10 @@ class Step:
     data: bytes = b""                  # const bytes
     f: Field | None = None             # field node
     qty: object = None                 # gap
-    body: list = field(default_factory=list)       # star / every / dup sides ([a_steps, b_steps])
+    body: list = field(default_factory=list)       # star / every / default switch arm
     sides: tuple = ()
     pos: tuple | None = None
+    cases: tuple = ()                  # switch: (literal, steps) pairs
 
     def describe(self) -> str:
         if self.kind == "sym":
@@ -66,14 +67,32 @@ def _clone(st: Step) -> Step:
     c = copy.copy(st)
     c.body = [_clone(b) for b in st.body]
     c.sides = tuple([_clone(b) for b in side] if isinstance(side, list) else side for side in st.sides)
+    c.cases = tuple((value, [_clone(b) for b in arm]) for value, arm in st.cases)
     c.bits = list(st.bits)
     return c
 
 
 class Flattener:
-    def __init__(self, score):
+    def __init__(self, score, switches=False):
         self.s = score
         self.stack: list[str] = []
+        self.switches = switches
+
+    def production(self, p, owner):
+        if p.name in self.stack:
+            _unsup(f"recursive production '{p.name}'", p.pos)
+        self.stack.append(p.name)
+        out = self.walk(p.body, owner)
+        self.stack.pop()
+        return out
+
+    def switch(self, expr, arms, other, owner, pos):
+        if isinstance(expr, Num):
+            return dict(arms).get(expr.value, other)
+        if not isinstance(expr, Name):
+            _unsup("switch selector must be a field or integer literal", pos)
+        return [Step("switch", owner, expr.name, cases=tuple((v, merge_syms(body)) for v, body in arms),
+                     body=merge_syms(other), pos=pos)]
 
     def walk(self, n, owner) -> list[Step]:
         S = self.s
@@ -101,6 +120,9 @@ class Flattener:
             _unsup(f"repeat '{n.kind}' with a computed condition", n.pos)
         if isinstance(n, Every):
             return [Step("every", owner, qty=n.qty, body=self.walk(n.node, owner), pos=n.pos)]
+        if isinstance(n, Switch) and self.switches:
+            return self.switch(n.expr, [(v, self.walk(body, owner)) for v, body in n.arms],
+                               self.walk(n.other, owner) if n.other is not None else [], owner, n.pos)
         if isinstance(n, Ref):
             k = kind_of(S, n.name)
             o = n.by or owner
@@ -112,14 +134,12 @@ class Flattener:
             if k == "event":
                 return [Step("event", o, n.name, pos=n.pos)]
             ps = S.prods_named(n.name)
+            if self.switches and len(n.args) == 1 and ps and all(
+                    len(p.params) == 1 and p.params[0][0] == "lit" for p in ps):
+                return self.switch(n.args[0], [(p.params[0][1], self.production(p, o)) for p in ps], [], o, n.pos)
             if len(ps) != 1 or ps[0].params:
                 _unsup(f"production '{n.name}' with parameters or several variants", n.pos)
-            if n.name in self.stack:
-                _unsup(f"recursive production '{n.name}'", n.pos)
-            self.stack.append(n.name)
-            out = self.walk(ps[0].body, o)
-            self.stack.pop()
-            return out
+            return self.production(ps[0], o)
         names = {Choice: "choice '|'", If: "'if'", Switch: "switch", Retry: "retry", Within: "'within'",
                  Turnaround: "turnaround", AsmBlock: "inline assembly", Assign: "state update '<-' (part A 18.3)"}
         _unsup(names.get(type(n), type(n).__name__), getattr(n, "pos", None))
@@ -136,11 +156,13 @@ def merge_syms(steps: list[Step]) -> list[Step]:
     return out
 
 
-def frame_shape(score) -> FrameShape:
-    fl = Flattener(score)
+def frame_shape(score, *, switches=False) -> FrameShape:
+    fl = Flattener(score, switches=switches)
     start = score.prods[0]
     fl.stack.append(start.name)
     top = fl.walk(start.body, score.roles[0])
+    if switches and all(s.kind not in ("every", "star") for s in top):
+        return FrameShape(merge_syms(top), [], start.name, "once")
     periodic, frame, loop = [], None, None
     for s in top:
         if s.kind == "every":

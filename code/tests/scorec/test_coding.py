@@ -65,6 +65,46 @@ def test_receiver_refuses_parity_and_invert(parity, idle):
     assert e.value.code == "E-UNSUPPORTED"
 
 
+@pytest.mark.parametrize("trigger,invert", [(0, False), (1, False), (0, True), (1, True)])
+def test_nrzi_stuffing_and_parity_match_the_codec(trigger, invert):
+    text = uart_text(8, "odd").replace(
+        "bits lsb first", f"bits lsb first, differential on {trigger}, stuff 0 after 3 ones"
+        + (", invert" if invert else ""))
+    assert_coded_sender_matches_codec(text, [0xFF, 0x7E, 0x3E, 0x1F, 0, 0x81])
+
+
+@pytest.mark.parametrize("stuff", ["stuff 1 after 3 zeros", "stuff after 2 equal"])
+def test_stuffing_continues_across_constant_and_field_steps(stuff):
+    text = uart_text(8).replace("bits lsb first", f"bits lsb first, {stuff}")
+    text = text.replace("data:u8", 'const bits "00" data:u8 const bits "00111"')
+    assert_coded_sender_matches_codec(text, [0, 0xFF, 0xA5])
+
+
+def test_bypass_symbol_without_a_data_level_keeps_the_nrzi_reference():
+    text = uart_text(8).replace("clock 1 MHz", "wire aux out push-pull idle low by sender\nclock 1 MHz")
+    text = text.replace("symbols\n", 'symbols\n  mark aux "1"\n')
+    text = text.replace("bits lsb first", "bits lsb first, differential on 0")
+    text = text.replace("data:u8", 'const bits "1" mark data:u8')
+    assert_coded_sender_matches_codec(text, [0xFF, 0xA5], bind="tx=O8 aux=O9", prefix=[("mark",)])
+
+
+def assert_coded_sender_matches_codec(text, data, bind="tx=O8", prefix=()):
+    c = scorec.compile_score(text, "sender", bind)
+    chip = new_chip(c)
+    oracle = Codec(parse(text))
+    for byte in data:
+        hostin(chip, byte)
+        wave = list(oracle.encode_all([*prefix, ("data", byte)], lead=0, tail=0).bus["tx"])
+        actual = []
+        for _ in range(len(wave) + 360):
+            actual.append((chip.step(IDLE, 0)[0] >> 2) & 1)
+        start = actual.index(0)
+        assert actual[start:start + len(wave)] == wave
+        assert set(actual[start + len(wave):]) == {1}
+    assert not chip.ctrl.CONFLICT and not chip.ctrl.MEMHAZ
+    assert not any(t.LATE or t.OVR for t in chip.threads)
+
+
 @pytest.mark.parametrize("bits,order", [(7, "msb"), (5, "msb"), (7, "lsb")])
 def test_receiver_narrow_fields(bits, order):
     text = uart_text(bits, None, 1, order=order)

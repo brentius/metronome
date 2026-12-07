@@ -32,3 +32,10 @@ import Metronome.Bridge.Glue
 import Metronome.Bridge.Debug
 import Metronome.Strobes
 import Metronome.ChipCut.Assembly
+import Metronome.E2E.UartTxSpec
+import Metronome.E2E.Protocols.UartTx
+import Metronome.E2E.Protocols.SpiTarget
+import Metronome.E2E.Protocols.EthTx
+import Metronome.E2E.Protocols.I2c
+import Metronome.E2E.Protocols.UartRx
+import Metronome.E2E.Protocols.Digest

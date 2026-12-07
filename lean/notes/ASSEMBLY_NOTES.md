@@ -960,6 +960,6 @@ Metronome.ChipCut.trace_premises_satisfiable_active :
 standard axioms. The evidence includes exact statements with the premise
 record fields, the complete axiom list, and build and table check timings.
 
-- [Lean statements](../data/raw/lean_chipcut_final_v4_20261122/statements.txt)
-- [Axiom audit](../data/raw/lean_chipcut_final_v4_20261122/axioms.txt)
-- [Commands and outputs](../data/raw/lean_chipcut_final_v4_20261122/commands.log)
+- [Lean statements](../../data/raw/lean_chipcut_final_v4_20261122/statements.txt)
+- [Axiom audit](../../data/raw/lean_chipcut_final_v4_20261122/axioms.txt)
+- [Commands and outputs](../../data/raw/lean_chipcut_final_v4_20261122/commands.log)

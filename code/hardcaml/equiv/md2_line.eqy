@@ -1,0 +1,31 @@
+# EQY (SymbiYosys equivalence) for md2_line: gold = src/md2_line.v, gate = Hardcaml output.
+# Run from code/hardcaml/equiv/:   eqy -f md2_line.eqy      (work directory: md2_line/)
+# The gate top is renamed to md2_line so both sides have the same top-level name.
+
+[options]
+splitnets on
+
+[gold]
+read_verilog -I ../../../src ../../../src/md2_line.v
+prep -top md2_line
+
+[gate]
+read_verilog -I ../../../src build/md2_line_hc.v
+prep -top md2_line_hc
+rename md2_line_hc md2_line
+
+# The c_* configuration fields (and tk[]) are only bit-slice aliases of the cfg input. Several name the
+# same bit (c_htap = c_hold[6:5], c_hpin = c_hold[3:0], ...); if EQY matches them it may cut one alias as
+# a free partition input on one side while the other side reads the other alias, and report a false
+# mismatch (observed on src/md2_line.v against itself: c_hold.5/.6, c_htap, th, h_tok). Keep them
+# unmatched so every partition reads cfg directly.
+[match *]
+gold-nomatch c_*
+gate-nomatch c_*
+gold-nomatch tk*
+gate-nomatch tk*
+
+[strategy sby]
+use sby
+depth 10
+engine smtbmc yices

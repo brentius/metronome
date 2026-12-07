@@ -11,7 +11,7 @@ Entry point for the whole-chip refinement:
 * `Metronome.ChipCut.Proof` — `absChip`, `ChipRel`, `Inv`, `SideConds`,
   `Premises`, `chip_step_refines`, `inv_reset`/`inv_step` and `trace_refines`.
 
-See `CHIPCUT_NOTES.md` for the premise list and the RTL → cut → machine link.
+See `notes/CHIPCUT_NOTES.md` for the premise list and the RTL → cut → machine link.
 -/
 
 import Metronome.ChipCut.Proof
