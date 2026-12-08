@@ -18,6 +18,7 @@
 !/code/
 !/sim/
 !/lean/
+!/formal/
 
 # Local agent instructions, planning records and editor settings.
 /BOTS/

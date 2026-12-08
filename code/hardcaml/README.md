@@ -61,7 +61,10 @@ python code/hardcaml/scores/check_scores.py code/hardcaml/scores
 ```
 
 EQY dispatches its partitions with `make`. The fallback uses EQY setup mode and invokes SBY directly for each
-generated partition when `make` is unavailable.
+generated partition when `make` is unavailable. EQY v0.70 records the job verdict as a file named after it
+(`md2_line/PASS`, `md2_line/FAIL`, or `md2_line/UNKNOWN` after `--setup`), not as `md2_line/status`. Each
+partition's verdict is in `strategies/<partition>/sby/status`. A native run counts only when the exit code,
+verdict file, logged `DONE (...)` line and every partition status agree. Any other combination fails the harness.
 
 ## How the equivalence is set up
 
@@ -75,7 +78,12 @@ generated partition when `make` is unavailable.
   Each mutant must leave unproven `$equiv` cells. The EQY negative check requires a failing SBY assertion.
 * The EQY configuration excludes configuration aliases such as `c_htap = cfg[230:229]` and aliases inside the
   LCT lookup block. This keeps those wires from becoming independent partition inputs. The LCT state and
-  all top-level outputs remain match points.
+  all top-level outputs remain match points. It also leaves the comparator `over` unmatched. Hardcaml emits
+  `over = ~(n < eff_mod)`, and Yosys folds that inverter into the `nx` select mux, so the gate's `nx`, `hold`,
+  `cross_k` and `next_k` cones bypass a cut at `over`. That gave false counterexamples in CI run 47983099211.
+  Unmatching a net only enlarges the partitions that read it and never weakens the proof. The rules are
+  gold-side only (`gold-nomatch`), because EQY pairs only identical names, and gate-side rules warned for names
+  that the Hardcaml netlist does not carry.
 
 ## Hardcaml/OCaml notes for maintainers
 

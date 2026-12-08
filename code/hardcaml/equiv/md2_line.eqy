@@ -18,24 +18,35 @@ rename md2_line_hc md2_line
 [script]
 rename -unescape */w:g_lct.lct_st */w:g_lct.lct_q
 
+# Matching is only a partitioning aid: every matched net becomes a cut point that EQY proves equal
+# in its own partition, so leaving a net unmatched never weakens the proof (the partitions that read
+# it grow instead). Outputs and registers stay matched by name (the implicit final `gold-match *`).
+#
+# EQY's implicit `gold-match *` pairs only identical names, so excluding a name on the gold side
+# is enough to keep it unmatched. A gate-side rule would warn "Cannot find entity" for every name the
+# Hardcaml netlist does not carry (c_*, tk*, ser_*, g_lct.*), so the rules are gold-side only.
+#
 # The c_* configuration fields (and tk[]) are only bit-slice aliases of the cfg input. Several name the
 # same bit (c_htap = c_hold[6:5], c_hpin = c_hold[3:0], ...); if EQY matches them it may cut one alias as
 # a free partition input on one side while the other side reads the other alias, and report a false
 # mismatch (observed on src/md2_line.v against itself: c_hold.5/.6, c_htap, th, h_tok). Keep them
 # unmatched so every partition reads cfg directly. ser_* also aliases cfg. The scoped LCT
 # lookup wires alias common step outputs and lct_err. The commit candidates share bits with
-# staged_n and tx_bit, so keep their cones together. Match the outputs and normalized state.
+# staged_n and tx_bit, so keep their cones together.
+#
+# over (n >= eff_mod): Hardcaml emits it as `over = ~(n < eff_mod)` and selects nx with it; Yosys
+# opt_expr folds the inverter into the $mux by swapping its data inputs, so the gate's nx, hold,
+# cross_k and next_k cones read the unmatched comparator `_451` and bypass the `over` cut, while the
+# gold cones read the free `over` input. EQY then reports false counterexamples in exactly those
+# partitions (CI run 47983099211: nx.0, next_k.0, hold, cross_k.0/1/2). Leaving `over` unmatched
+# makes both sides compute it from the matched n and eff_mod cuts.
 [match *]
 gold-nomatch c_*
-gate-nomatch c_*
 gold-nomatch tk*
-gate-nomatch tk*
 gold-nomatch ser_*
-gate-nomatch ser_*
 gold-nomatch /^g_lct\..*$/
-gate-nomatch /^g_lct\..*$/
 gold-nomatch comm_*
-gate-nomatch comm_*
+gold-nomatch over
 
 [strategy sby]
 use sby
