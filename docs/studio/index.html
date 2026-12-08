@@ -1,0 +1,978 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Metronome v5.0 Protocol Studio</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light;
+  --page: #f5f5f4; --surface: #ffffff; --sunk: #fafaf9; --line: #dedddb; --line-2: #c4c3c0;
+  --text: #191919; --text-2: #5f5f5f; --accent: #257de0; --accent-soft: #e3effc;
+  --orange: #c2510f; --orange-soft: #fde8dc; --aqua: #00806a; --aqua-soft: #dcf5ef;
+  --bad: #c62828; --bad-soft: #fdeaea; --good: #007014; --good-soft: #e4f4e6; --warn-soft: #fdf2d6; --warn: #8a5d00;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #111111; --surface: #191919; --sunk: #202020; --line: #333333; --line-2: #4a4a4a;
+    --text: #efefef; --text-2: #a8a8a8; --accent: #4a9bf0; --accent-soft: #15304c;
+    --orange: #f08a52; --orange-soft: #43271a; --aqua: #2cc7a7; --aqua-soft: #10362f;
+    --bad: #f17a7a; --bad-soft: #432020; --good: #4bc25c; --good-soft: #17341c; --warn-soft: #3a2f12; --warn: #e6b34a;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #111111; --surface: #191919; --sunk: #202020; --line: #333333; --line-2: #4a4a4a;
+  --text: #efefef; --text-2: #a8a8a8; --accent: #4a9bf0; --accent-soft: #15304c;
+  --orange: #f08a52; --orange-soft: #43271a; --aqua: #2cc7a7; --aqua-soft: #10362f;
+  --bad: #f17a7a; --bad-soft: #432020; --good: #4bc25c; --good-soft: #17341c; --warn-soft: #3a2f12; --warn: #e6b34a;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+code, .mono, textarea, input.hex { font-family: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; padding: 14px 16px 0; max-width: 1360px; margin: 0 auto; }
+header h1 { margin: 0; font-size: 20px; }
+header p { margin: 0; color: var(--text-2); flex: 1 1 320px; }
+nav { display: flex; gap: 4px; max-width: 1360px; margin: 10px auto 0; padding: 0 16px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+nav button { border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; padding: 8px 12px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
+nav button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+main { max-width: 1360px; margin: 0 auto; padding: 14px 16px 40px; }
+button, select, input, textarea { font: inherit; color: inherit; }
+button, select, input, textarea { background: var(--surface); border: 1px solid var(--line-2); border-radius: 6px; padding: 5px 10px; }
+button { cursor: pointer; }
+select, input, label { max-width: 100%; min-width: 0; }
+#provenance td, #waveSource code { overflow-wrap: anywhere; }
+#provenance th { white-space: nowrap; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+button.danger { border-color: var(--bad); color: var(--bad); font-weight: 600; }
+button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; min-width: 0; }
+.card h2 { margin: 0 0 8px; font-size: 15px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.muted { color: var(--text-2); }
+.small { font-size: 12px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 12px; }
+@media (max-width: 980px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+.scroll { overflow: auto; max-width: 100%; }
+table { border-collapse: collapse; width: 100%; }
+th, td { border-bottom: 1px solid var(--line); padding: 3px 6px; text-align: left; vertical-align: top; }
+th { font-size: 12px; color: var(--text-2); font-weight: 600; }
+.chip { display: inline-block; border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 12px; background: var(--sunk); }
+.chip b { font-variant-numeric: tabular-nums; }
+td .chip { white-space: nowrap; }
+.chip.good { background: var(--good-soft); border-color: var(--good); color: var(--good); }
+.chip.bad { background: var(--bad-soft); border-color: var(--bad); color: var(--bad); }
+.chip.warn { background: var(--warn-soft); border-color: var(--warn); color: var(--warn); }
+#matrix td, #matrix th { text-align: center; padding: 2px 3px; white-space: nowrap; }
+#matrix select, #matrix input.hex { padding: 1px 3px; border-radius: 4px; }
+#matrix input.hex { width: 3.2em; text-align: center; }
+#matrix input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); }
+#matrix .split { border-left: 2px solid var(--line-2); }
+#matrix td.hit { background: var(--accent-soft); }
+#matrix td.hit.err { background: var(--bad-soft); }
+#matrix td.changed input.hex { border-color: var(--orange); color: var(--orange); font-weight: 700; }
+#matrix tr.unreach { opacity: .5; }
+textarea { width: 100%; min-height: 58px; resize: vertical; word-break: break-all; }
+svg { display: block; }
+svg text { fill: var(--text); font: 11px system-ui, "Segoe UI", sans-serif; }
+svg text.dim { fill: var(--text-2); }
+svg text.mono { font-family: ui-monospace, Consolas, monospace; }
+#traceBox { max-height: 300px; }
+#traceBox th { position: sticky; top: 0; background: var(--surface); }
+#traceBox tr.err td { background: var(--bad-soft); }
+#wavePlot { touch-action: none; cursor: crosshair; user-select: none; }
+#wavePlot.drag { cursor: grabbing; }
+#miniMap { cursor: pointer; touch-action: none; user-select: none; }
+pre { background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: 8px; overflow: auto; max-height: 320px; font-size: 12px; margin: 6px 0 0; white-space: pre; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.tile strong { display: block; font-size: 22px; line-height: 1.2; }
+.tile span { color: var(--text-2); font-size: 12px; }
+#evTable td:first-child { min-width: 170px; font-weight: 600; }
+#evTable td:nth-child(4) { min-width: 260px; }
+.src { font-size: 11px; color: var(--text-2); word-break: break-all; }
+[hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Metronome v5.0 Protocol Studio</h1>
+  <p>One chip, protocols as loadable tables. Offline page: everything below is embedded from repository sources and captured simulation runs.</p>
+  <button id="themeBtn" type="button">Light / dark</button>
+</header>
+<nav role="tablist" aria-label="Studio sections">
+  <button role="tab" id="tab-sim" data-tab="sim" aria-selected="true" aria-controls="sim">1 · LCT simulator</button>
+  <button role="tab" id="tab-waves" data-tab="waves" aria-selected="false" aria-controls="waves">2 · RTL waveforms + sigrok</button>
+  <button role="tab" id="tab-evidence" data-tab="evidence" aria-selected="false" aria-controls="evidence">3 · Architecture + evidence</button>
+</nav>
+<noscript><main>This page needs JavaScript.</main></noscript>
+<main>
+
+<!-- ============================================================ simulator -->
+<section id="sim" role="tabpanel" aria-labelledby="tab-sim">
+  <div class="card">
+    <div class="row">
+      <label>Preset <select id="preset"></select></label>
+      <label>LCT_MODE <select id="lctMode">
+        <option value="0">0 · TX, d = tx_bit</option><option value="1">1 · TX, d = (tx_bit == q)</option>
+        <option value="2">2 · RX, d = rx</option><option value="3">3 · RX, d = (rx == q)</option>
+      </select></label>
+      <button id="restore" type="button">Restore preset</button>
+      <span id="selfTest" class="chip">self-test…</span>
+    </div>
+    <p id="presetDesc" class="muted" style="margin:8px 0 6px"></p>
+    <div class="row small">
+      <label>Table bytes <input id="hexAll" class="hex" size="36" spellcheck="false" aria-label="16 table bytes in hex"></label>
+      <span id="hostWrite" class="mono muted"></span>
+    </div>
+  </div>
+
+  <div class="grid2">
+    <div>
+      <div class="card">
+        <h2>Transition matrix <span class="muted small">entry index {state[2:0], d} · bits 2:0 next, 3 out0, 4 out1, 5 hold, 7:6 q_op (TX) or err / push_raw (RX)</span></h2>
+        <div class="scroll"><table id="matrix"></table></div>
+        <p id="matrixHelp" class="muted small" style="margin:6px 0 0"></p>
+      </div>
+    </div>
+    <div class="card">
+      <h2>State diagram <span class="muted small">edge label = d; faded states are unreachable from 0</span></h2>
+      <div id="diagram" style="max-width:420px;margin:0 auto"></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Stimulus and run</h2>
+    <div class="row small"><span id="stimLabel" class="muted"></span>
+      <label>initial q <select id="q0"><option>0</option><option>1</option></select></label></div>
+    <textarea id="stim" spellcheck="false" aria-label="Input bits"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button id="reset" type="button">Reset</button>
+      <button id="step" type="button">Step</button>
+      <button id="play" type="button" class="primary">Play</button>
+      <button id="runAll" type="button">Run to end</button>
+      <label class="small">speed <select id="speed"><option value="400">slow</option><option value="120" selected>medium</option><option value="30">fast</option></select></label>
+      <button id="inject" type="button" class="danger">Inject illegal transition → LCTERR</button>
+      <button id="w1c" type="button" title="Write 1 to LRT.STAT bit 1">Clear LCTERR (W1C)</button>
+    </div>
+    <div class="row" id="status" style="margin-top:8px" aria-live="polite"></div>
+    <p id="faultMsg" class="chip bad" style="border-radius:8px;display:block;margin:8px 0 0" hidden></p>
+    <div id="timelineBox" class="scroll" style="margin-top:8px"></div>
+    <p id="outputs" class="mono small" style="word-break:break-all;margin:8px 0 0"></p>
+  </div>
+
+  <div class="card">
+    <h2>Trace</h2>
+    <div id="traceBox" class="scroll"><table id="trace"></table></div>
+    <p class="muted small" style="margin:8px 0 0">Scope: the per-beat (TX) and per-sample (RX) LCT step of SPEC_V2 §14.4–14.5. Not modelled here: phase accumulator and taps, stream SRAM fetch and LEN/END on receive, freeze, core moves. Only lines 0 and 1 have a table. This stepper is checked at page load against traces recorded from the Python cycle model.</p>
+  </div>
+</section>
+
+<!-- ============================================================ waveforms -->
+<section id="waves" role="tabpanel" aria-labelledby="tab-waves" hidden>
+  <div class="card">
+    <div class="row" id="waveSelect"></div>
+    <p id="waveSource" style="margin:8px 0 0"></p>
+  </div>
+  <div class="card">
+    <div class="row">
+      <button id="zoomIn" type="button">Zoom in</button>
+      <button id="zoomOut" type="button">Zoom out</button>
+      <button id="panLeft" type="button" aria-label="Pan left">◀</button>
+      <button id="panRight" type="button" aria-label="Pan right">▶</button>
+      <button id="fitFrame" type="button">Fit frame</button>
+      <button id="fitAll" type="button">Fit capture</button>
+      <span id="toggles" class="row small"></span>
+    </div>
+    <p id="readout" class="mono small" style="min-height:2.9em;margin:8px 0 4px" aria-live="off"></p>
+    <div id="wavePlot" tabindex="0" aria-label="Digital waveform. Arrow keys pan, plus and minus zoom, 0 fits."></div>
+    <div id="miniMap" style="margin-top:8px" aria-label="Capture overview"></div>
+    <p class="muted small" style="margin:6px 0 0">Wheel to zoom at the cursor, drag to pan, click the overview to jump. Orange boxes marked S are stuff bits reported by sigrok.</p>
+  </div>
+  <div class="card">
+    <h2>Decoded fields (sigrok-cli annotations)</h2>
+    <div class="row" id="fieldList"></div>
+  </div>
+  <div class="card">
+    <h2>Provenance</h2>
+    <div id="provenance" class="small"></div>
+    <details><summary>sigrok-cli command and raw output</summary><pre id="rawLog"></pre></details>
+  </div>
+</section>
+
+<!-- ============================================================ evidence -->
+<section id="evidence" role="tabpanel" aria-labelledby="tab-evidence" hidden>
+  <div class="tiles" id="tiles"></div>
+  <div class="card">
+    <h2>Architecture <span class="muted small">blue outline = added or extended in v5</span></h2>
+    <div class="scroll">
+    <svg id="arch" viewBox="0 0 1000 540" style="width:100%;min-width:720px;height:auto" role="img" aria-label="Metronome v5 block diagram">
+      <style>
+        #arch rect.b { fill: var(--sunk); stroke: var(--line-2); stroke-width: 1.2; }
+        #arch rect.n { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 1.6; }
+        #arch path.w { fill: none; stroke: var(--line-2); stroke-width: 1.4; marker-end: url(#aGrey); }
+        #arch path.v { fill: none; stroke: var(--accent); stroke-width: 2; marker-end: url(#aBlue); }
+        #arch path.c { fill: none; stroke: var(--line-2); stroke-width: 1.2; stroke-dasharray: 5 4; marker-end: url(#aGrey); }
+        #arch text { font-size: 12px; } #arch text.h { font-weight: 700; font-size: 13px; }
+      </style>
+      <defs>
+        <marker id="aGrey" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="var(--line-2)"/></marker>
+        <marker id="aBlue" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" fill="var(--accent)"/></marker>
+      </defs>
+
+      <rect class="b" x="8" y="60" width="140" height="92" rx="8"/>
+      <text class="h" x="18" y="82">Inputs P0–P12</text><text x="18" y="101">uio_in[7:0]</text><text x="18" y="118">ui_in[7:3]</text><text class="dim" x="18" y="138">2-flop synchronisers</text>
+
+      <g id="archLines"></g>
+
+      <rect class="n" x="480" y="40" width="165" height="70" rx="8"/>
+      <text class="h" x="490" y="62">Stream S0</text><text x="490" y="80">SRAM ↔ bit serial</text><text class="dim" x="490" y="97">direct TX / RX paths</text>
+      <rect class="n" x="480" y="128" width="165" height="70" rx="8"/>
+      <text class="h" x="490" y="150">Stream S1</text><text x="490" y="168">SRAM ↔ bit serial</text><text class="dim" x="490" y="185">no core move per bit</text>
+      <rect class="b" x="480" y="238" width="165" height="92" rx="8"/>
+      <text class="h" x="490" y="260">Data SRAM</text><text x="490" y="278">512 × 32 (2 KB)</text><text class="dim" x="490" y="298">one access per cycle</text><text class="dim" x="490" y="315">S0 &gt; S1 &gt; P0 &gt; host</text>
+
+      <rect class="b" x="685" y="40" width="170" height="76" rx="8"/>
+      <text class="h" x="695" y="62">Core 0</text><text x="695" y="81">256 × 64 program SRAM</text><text class="dim" x="695" y="100">3-stage, move based</text>
+      <rect class="b" x="685" y="128" width="170" height="70" rx="8"/>
+      <text class="h" x="695" y="150">Core 1</text><text x="695" y="169">256 × 64 program SRAM</text><text class="dim" x="695" y="187">3-stage, move based</text>
+      <rect class="b" x="685" y="238" width="170" height="92" rx="8"/>
+      <text class="h" x="695" y="260">6 threads, shared units</text><text x="695" y="279">16 flags, ACC, R0–R3</text><text x="695" y="296">2 shifters, 3 counters</text><text x="695" y="313">2 LFSR/CRC, P0, mailbox</text>
+
+      <rect class="b" x="480" y="350" width="375" height="50" rx="8"/>
+      <text class="h" x="490" y="371">Output tables O0–O13</text><text class="dim" x="490" y="389">pin = LUT(line symbol, segment); output enable on uio</text>
+      <rect class="b" x="880" y="330" width="112" height="90" rx="8"/>
+      <text class="h" x="888" y="352">Outputs</text><text x="888" y="372">uio_out[7:0]</text><text x="888" y="389">+ uio_oe</text><text x="888" y="408">uo_out[7:2]</text>
+
+      <rect class="b" x="8" y="424" width="140" height="92" rx="8"/>
+      <text class="h" x="18" y="446">Host SPI target</text><text x="18" y="465">ui_in[2:0]</text><text x="18" y="482">MISO uo_out[0]</text><text x="18" y="499">IRQ uo_out[1]</text>
+      <rect class="n" x="190" y="436" width="665" height="68" rx="8"/>
+      <text class="h" x="202" y="458">Configuration latch bank</text>
+      <text id="archLatch" x="202" y="477"></text>
+      <text class="dim" x="202" y="495">line settings, LUTs, LCT0 / LCT1, outputs, streams, threads; written by the host, and by cores since v4</text>
+
+      <path class="w" d="M148 100 H186"/><path class="w" d="M168 100 V198 H186"/><path class="w" d="M168 198 V296 H186"/><path class="w" d="M168 296 V394 H186"/>
+      <path d="M420 95 H434 V375 M420 190 H434 M420 288 H434" fill="none" stroke="var(--line-2)" stroke-width="1.4"/>
+      <path d="M420 66 H452 V345 H420 M420 150 H452 M420 247 H452" fill="none" stroke="var(--accent)" stroke-width="2"/>
+      <path class="v" d="M452 75 H476"/>
+      <path class="v" d="M452 163 H476"/>
+      <path class="w" d="M645 75 H660 V284 H649"/>
+      <path class="w" d="M645 163 H660"/>
+      <path class="w" d="M685 78 H672 V300 H681"/>
+      <path class="w" d="M770 198 V234"/>
+      <path class="w" d="M420 375 H476"/>
+      <text class="dim" x="440" y="392">symbols</text>
+      <path class="w" d="M855 375 H876"/>
+      <path class="w" d="M148 470 H186"/>
+      <path class="c" d="M305 436 V418"/>
+      <path class="c" d="M562 436 V404"/>
+      <text class="dim" x="423" y="22">stream bits (any line)</text>
+
+      <text class="dim" x="8" y="536">One clock (nominal 60 MHz) and reset · 8 dedicated inputs + 8 outputs + 8 bidirectional pins · IHP SG13CMOS5L, Tiny Tapeout 8×4 tiles (target)</text>
+    </svg>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Protocol capability and evidence</h2>
+    <div class="row">
+      <input id="search" type="search" placeholder="Search protocols, results, files" aria-label="Search evidence" size="30">
+      <label>Tier <select id="tierSel"><option value="">all</option></select></label>
+      <label>Status <select id="statusSel"><option value="">all</option></select></label>
+      <span id="evCount" class="muted small"></span>
+    </div>
+    <p id="tierDesc" class="muted small" style="margin:6px 0"></p>
+    <div class="scroll"><table id="evTable"></table></div>
+    <p class="muted small" style="margin:8px 0 0">All simulation results compare against the repository's own cycle model; sigrok-cli and OpenOCD are the external oracles. A passing RTL simulation does not show timing closure or silicon behaviour.</p>
+  </div>
+  <div class="card">
+    <details><summary>Exporter inputs (SHA-256 of newline-normalised files)</summary><pre id="inputs"></pre></details>
+  </div>
+</section>
+</main>
+
+<script type="application/json" id="studio-data">
+{"meta":{"clock_hz":60000000,"cycle_ps":16667,"head":"b73d84f","tree":"uncommitted v5 working tree (final RTL, Prototype B)","run":"2026-12-08","icarus":"Icarus Verilog 14.0 (devel)","sigrok":"sigrok-cli 0.8.0-git-f44dd91","inputs":{"code/host2/metronome2_tools/v5_tables.py":"356fe15dcd692078d59b16323a3643fc3fd855ab8631dbb6dcbd49ec0df63dfb","code/tests/lockstep_v2/test_v5_features.py":"f5e8bd286021c8ad707c42ce7866cda6695c5f238226acb9d3047f9738eafb28","data/processed/sigrok_20261207/summary.json":"2dce16ec96c3739f8cbde18535e9d762f83dd160a12f7c30a3c50eb9b7924f33","data/processed/v2_protocol_campaign_20261115/report.md":"468791a80ee455aaa6953b67d6350150c8499ce3de3ccd082c56b1bd9949ccc5","data/processed/v5_demos_20261207/report.md":"af4cb44654e58d318f41306e7932016637840962072a7f80a2ea0a3406f1fad0","data/processed/v5_gds_prep_20261207/report.md":"9aeb29f8ef09554e43e8797ac149888e651fa29a0d582f99c7404e356cde3bad","data/raw/sigrok_20261207/run1/manifest.json":"bd808ca72999511b11d32fd180958d77ef203a73d6c61850fdb29fb69df7da52","data/raw/sigrok_20261207_fix4/manifest.json":"3dcdc64204b044fc251481df43c5167231d52dea60852c8563eac77d370569a3","data/raw/v5_demos_20261207/rtl/logs/v5_can.can.log":"679e182f1781bd7a93159fa7b4f398f987b285e7be635fe288fb9a3e52331c6f","data/raw/v5_demos_20261207/rtl/logs/v5_nec_ir.ir_nec.log":"1acac10cc68ec82104380f2b6a2d020f9dbe50600e6b852a346eeb6241852dd4","data/raw/v5_demos_20261207/rtl/logs/v5_usb_fs.usb_fs.log":"f7bb40547cf26e5b315768f7cbf18325ce518923872e79f50b497bc65322d334","data/raw/v5_demos_20261207/rtl/test_logs/git_head.txt":"e25e9ac42b9fdd35e760b702857feb9e7bd70ad0747fe7ab1762b245300bb591","data/raw/v5_demos_20261207/rtl/test_logs/tool_versions.txt":"a34751e3f62ddde3e87923db2e0d1d58b6f127b2f252b9737a0eaedfb797e432","data/raw/v5_demos_20261207/rtl/v5_audit_cfg_pipe_host_start_race_summary.json":"253c8138e18f030f2fb3740d7be6118134f7343a012d0cf523321b51809d4374","data/raw/v5_demos_20261207/rtl/v5_audit_frozen_follow_sc_clear_summary.json":"213f921abc254aacfdee2f18e4f8acdee9122012e8fdbb610aa6c0352e76326e","data/raw/v5_demos_20261207/rtl/v5_audit_frozen_replay_rewind_nv_clear_summary.json":"5b633db109461a85eeb1ead0046c7ddfc6b01539f4630eca73ac0a310f8a8cea","data/raw/v5_demos_20261207/rtl/v5_audit_mod2_zero_wrap_65536_summary.json":"2c0ac499f225be5634bd66d9d2ddaa86d888f348a22082556bb38ecdbf94ee8b","data/raw/v5_demos_20261207/rtl/v5_bmc_summary.json":"cac11bece76d15f24ee4533731d2496ba1d0aec644f62c8fd7af57945eeffd88","data/raw/v5_demos_20261207/rtl/v5_can.vcd":"f17cf8dec6be27e07b004d8b8e1e22d296150e5ac036974917b17609e5a1111c","data/raw/v5_demos_20261207/rtl/v5_can_bad_summary.json":"47083a54d78dbd66ff158ccce96d24894355f6e940c2a60c78944dfea35c49aa","data/raw/v5_demos_20261207/rtl/v5_can_summary.json":"a93b862bf1bbc2da0f76ff3c692a937661d7cbcfbb728da6bdff010aae89a138","data/raw/v5_demos_20261207/rtl/v5_direct_mod2_summary.json":"e49032c965391b6574fd6019f18b9a24e4de38762e4060837401a6ab91251803","data/raw/v5_demos_20261207/rtl/v5_direct_mod4_summary.json":"4d58d889cb84ede81150f05a74774709f0434649411a542f4406f96a414b4a2f","data/raw/v5_demos_20261207/rtl/v5_duplex_summary.json":"551e9fc586dc784b57f24970c7263fd338dcd777872ce9f30573a9976b6929de","data/raw/v5_demos_20261207/rtl/v5_hdlc_summary.json":"b34dbf21eecbfed717177f9908a6ce8105025cfc70e6a66a41a7239b122c5780","data/raw/v5_demos_20261207/rtl/v5_nec_ir.vcd":"8d6fe56de6a266e424f9c7e6b46a0aa8d6d7087c64c85661a05e83ed9bdbcf92","data/raw/v5_demos_20261207/rtl/v5_nec_ir_summary.json":"23db90a1b0d2161ed4c0a479760dcad4ca99146171055c36d1a256fb7e5c99df","data/raw/v5_demos_20261207/rtl/v5_tmmask_0_summary.json":"d09a14dc5148ffed30dc294e44081c93763b644c4c7173c6ae2743e5f6433d5e","data/raw/v5_demos_20261207/rtl/v5_tmmask_1_summary.json":"518d4c5994d4eb872eb334c561eb2f05a7a51434ce15a84ade15e67c9bf36bd0","data/raw/v5_demos_20261207/rtl/v5_usb_fs.vcd":"10b565b30852c3d8f6a9a7a68f7c6f089d811b54ce774e108ae0bef118da8049","data/raw/v5_demos_20261207/rtl/v5_usb_fs_bad_summary.json":"5762cdd0fd49c904a5a63bfe78efc05376ebefe8b89cf91e2a0787c8a93ddd47","data/raw/v5_demos_20261207/rtl/v5_usb_fs_summary.json":"b6860d0009082c125c9b12b442b3fbaaf81b1d4822291a6be6ce39e5089a19cb","sim/reference/metronome2/line.py":"84f7cd70502d73938dbdabb606a74d8a0ea27b13d2eed7e9846ec32f42fa0916","src/md2_core.v":"8e221599c85a5d5dd0a0b9303acd17da0359defbd554236869ae2c4d50ec714b","src/project.v":"7e8ecf799913ecb569636049ae916d817f584aac2e9d73c80cb7715c8573ef54","wiki/EVIDENCE.md":"d6d0067bb0362f50121f32aab5c6763370c4a1d2561d62a29a727a6eaea1780b","wiki/SPEC_V2.md":"e50eac9ec09322af45970efd208474fc51230524b7139c3104c7b652734e257b"}},"arch":{"latch_bits":2468,"latch_cells":2462},"totals":{"scenarios":12,"cycles":340882,"audits":4,"campaign":{"PASS":20,"NO_SIGROK_DECODER":27,"DECODER_LIMIT":3}},"lct":{"addr":[8416,8432],"v5_addr":[8223,8255],"stat_addr":[9237,9245],"stat_lcterr":2,"presets":[{"key":"usb_tx","title":"USB full-speed TX","desc":"NRZI (0 = transition) plus a stuffed 0 after six 1s, also after a final run.","lct":0,"dir":"tx","mode":0,"v5":38,"mod":5,"mod2":10,"mod2_sel":2,"q0":0,"table":"48414842484348444845484668686868","scenario":"v5_usb_fs","bytes":"80c3ffff00053ffc","msb":false,"stim":"0000000111000011111111111111111100000000101000001111110000111111","ref_name":"v5_tables.usb_wire","ref":"101010111101011111110000000111111101010101001101010000000101011111110"},{"key":"usb_rx","title":"USB full-speed RX","desc":"NRZI decode and destuffing. A seventh 1 sets LCTERR.","lct":1,"dir":"rx","mode":3,"v5":248,"mod":5,"mod2":0,"mod2_sel":0,"q0":0,"table":"0009000a000b000c000d000e20a020a0","scenario":"v5_usb_fs","bytes":"80c3ffff00053ffc","msb":false,"stim":"101010111101011111110000000111111101010101001101010000000101011111110","ref_name":"the transmitted stream bits","ref":"0000000111000011111111111111111100000000101000001111110000111111"},{"key":"usb_tx_nostuff","title":"USB NRZI without stuffing (negative control)","desc":"Deliberately non-conforming sender; the RX table flags it.","lct":0,"dir":"tx","mode":0,"v5":38,"mod":5,"mod2":10,"mod2_sel":2,"q0":0,"table":"48404840484048404840484048404840","scenario":"v5_usb_fs_bad","bytes":"80c3ffff","msb":false,"stim":"00000001110000111111111111111111","ref_name":"plain NRZI encoder (exporter)","ref":"10101011110101111111111111111111"},{"key":"can_tx","title":"CAN 2.0 TX","desc":"A complementary stuff bit after five equal bits. Stream bit 1 = drive dominant.","lct":0,"dir":"tx","mode":1,"v5":100,"mod":60,"mod2":0,"mod2_sel":0,"q0":0,"table":"81818182818381848185e1e1e1e1e1e1","scenario":"v5_can","bytes":"0d5cfbff0e8044","msb":true,"stim":"00001101010111001111101111111111000011101000000001000100","ref_name":"v5_tables.stuff_wire(n=5, complement_equal)","ref":"0000110101011100111110011111011111000001111010000010001000100"},{"key":"can_rx","title":"CAN 2.0 RX","desc":"Destuffing. A sixth equal bit is a stuff error (LCTERR).","lct":1,"dir":"rx","mode":3,"v5":248,"mod":60,"mod2":0,"mod2_sel":0,"q0":0,"table":"4141414241434144414521a121a121a1","scenario":"v5_can","bytes":"0d5cfbff0e8044","msb":true,"stim":"0000110101011100111110011111011111000001111010000010001000100","ref_name":"the transmitted stream bits","ref":"00001101010111001111101111111111000011101000000001000100"},{"key":"hdlc_tx","title":"HDLC TX","desc":"A stuffed 0 after five 1s.","lct":0,"dir":"tx","mode":0,"v5":36,"mod":6,"mod2":0,"mod2_sel":0,"q0":0,"table":"80818082808380848085202020202020","scenario":"v5_hdlc","bytes":"ff037e7dff3e1ff87c0076351c8b","msb":false,"stim":"1111111111000000011111101011111011111111011111001111100000011111001111100000000001101110101011000011100011010001","ref_name":"v5_tables.stuff_wire(n=5)","ref":"1111101111100000000111110101011111001111101110111110001111100000001111100011111000000000001101110101011000011100011010001"},{"key":"hdlc_rx","title":"HDLC RX","desc":"Destuffing. A sixth 1 (flag or abort inside the body) sets LCTERR.","lct":1,"dir":"rx","mode":2,"v5":184,"mod":6,"mod2":0,"mod2_sel":0,"q0":0,"table":"4041404240434044404520a020a020a0","scenario":"v5_hdlc","bytes":"ff037e7dff3e1ff87c0076351c8b","msb":false,"stim":"1111101111100000000111110101011111001111101110111110001111100000001111100011111000000000001101110101011000011100011010001","ref_name":"the transmitted stream bits","ref":"1111111111000000011111101011111011111111011111001111100000011111001111100000000001101110101011000011100011010001"},{"key":"bmc_tx","title":"Biphase mark TX","desc":"Two beats per bit: toggle at the start, toggle mid-bit for a 1.","lct":0,"dir":"tx","mode":0,"v5":36,"mod":4,"mod2":0,"mod2_sel":0,"q0":0,"table":"c2c30000606068680000000000000000","scenario":"v5_bmc","bytes":"b20f00ff5a","msb":false,"stim":"0100110111110000000000001111111101011010","ref_name":"v5_tables.bmc_wire","ref":"11010011010100101010101011001100110011001100110010101010101010101101001010110100"},{"key":"nec_tx","title":"NEC IR envelope TX","desc":"Leader, pulse-distance bits and stop mark. out1 selects the MOD2 beat length.","lct":0,"dir":"tx","mode":0,"v5":38,"mod":450,"mod2":675,"mod2_sel":2,"q0":0,"table":"00090209020b053415152b2b00000000","scenario":"v5_nec_ir","bytes":"80ff7f8059a616e9","msb":false,"stim":"0000000111111111111111100000000110011010011001010110100010010111","ref_name":"NEC envelope from the protocol rules","ref":"","ref_runs":[[0,7.0],[1,16.0],[0,8.0],[1,1.0],[0,3.0],[1,1.0],[0,1.0],[1,1.0],[0,1.0],[1,1.0],[0,3.0],[1,1.0],[0,3.0],[1,1.0],[0,1.0],[1,1.0],[0,3.0],[1,1.0],[0,1.0],[1,1.0],[0,1.0],[1,1.0],[0,3.0],[1,1.0],[0,3.0],[1,1.0],[0,1.0],[1,1.0],[0,1.0],[1,1.0],[0,3.0],[1,1.0],[0,1.0],[1,1.0],[0,3.0],[1,1.0],[0,1.0],[1,1.0],[0,3.0],[1,1.0],[0,3.0],[1,1.0],[0,1.0],[1,1.0],[0,3.0],[1,1.0],[0,1.0],[1,1.0],[0,1.0],[1,1.0],[0,1.0],[1,1.0],[0,3.0],[1,1.0],[0,1.0],[1,1.0],[0,1.0],[1,1.0],[0,3.0],[1,1.0],[0,1.0],[1,1.0],[0,3.0],[1,1.0],[0,3.0],[1,1.0],[0,3.0],[1,1.0]]}],"golden":[{"id":"usb_tx","table":"48414842484348444845484668686868","mode":0,"q0":0,"stim":"0000000111000011111111111111111100000000101000001111110000111111","trace":"6140614061406165696d4061406165696d7175790044484c5054582165696d717579006140614061406140446165406140614044484c505458214061406165696d71757900"},{"id":"usb_rx","table":"0009000a000b000c000d000e20a020a0","mode":3,"q0":0,"stim":"101010111101011111110000000111111101010101001101010000000101011111110","trace":"18101810181018393a3b10181018393a3b3c3d3e0031323334353608393a3b3c3d3e00181018101810181031183910181018103132333435360810181018393a3b3c3d3e00"},{"id":"usb_tx_nostuff","table":"48404840484048404840484048404840","mode":0,"q0":0,"stim":"00000001110000111111111111111111","trace":"6140614061406161616140614061616161616161616161616161616161616161"},{"id":"can_tx","table":"81818182818381848185e1e1e1e1e1e1","mode":1,"q0":0,"stim":"00001101010111001111101111111111000011101000000001000100","trace":"44484c506569446544654465696d444865696d7175044865696d71750465696d717504484c505425696d71446544484c50542544484c6544484c654448"},{"id":"can_rx","table":"4141414241434144414521a121a121a1","mode":3,"q0":0,"stim":"0000110101011100111110011111011111000001111010000010001000100","trace":"11121314393a1139113911393a3b1112393a3b3c3d0112393a3b3c3d01393a3b3c3d0112131415093a3b3c113911121314150911121339111213391112"},{"id":"hdlc_tx","table":"80818082808380848085202020202020","mode":0,"q0":0,"stim":"1111111111000000011111101011111011111111011111001111100000011111001111100000000001101110101011000011100011010001","trace":"65696d71750065696d7175004040404040404065696d7175006540654065696d7175004065696d71750065696d4065696d717500404065696d71750040404040404065696d717500404065696d7175004040404040404040404065694065696d406540654065694040404065696d4040406569406540404065"},{"id":"hdlc_rx","table":"4041404240434044404520a020a020a0","mode":2,"q0":0,"stim":"1111101111100000000111110101011111001111101110111110001111100000001111100011111000000000001101110101011000011100011010001","trace":"393a3b3c3d00393a3b3c3d0010101010101010393a3b3c3d0039103910393a3b3c3d0010393a3b3c3d00393a3b10393a3b3c3d001010393a3b3c3d00101010101010393a3b3c3d001010393a3b3c3d0010101010101010101010393a10393a3b1039103910393a10101010393a3b101010393a103910101039"},{"id":"bmc_tx","table":"c2c30000606068680000000000000000","mode":0,"q0":0,"stim":"0100110111110000000000001111111101011010","trace":"69214c21480069214c214c2148006d006d006d006d006d006921480069214800692148006921480069214800692148006d006d006d006d006d006d006d006d0069214c2148006d006d0069214c214800"},{"id":"nec_tx","table":"00090209020b053415152b2b00000000","mode":0,"q0":0,"stim":"0000000111111111111111100000000110011010011001010110100010010111","trace":"404040404040406565656565656565656565656565656548484848484848486d12562d542d542d12562d12562d542d12562d542d542d12562d12562d542d542d12562d542d12562d542d12562d12562d542d12562d542d542d542d12562d542d542d12562d542d12562d12562d12562d"},{"id":"random0","table":"5510baa23ce57787e0c8bd221d69f441","mode":0,"q0":1,"stim":"001100000100000011001111110110011000110100111011","trace":"771616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616"},{"id":"random1","table":"e9fd9407494547712f003fc4a71ef6bd","mode":1,"q0":0,"stim":"001101000011010010010111001000010000110001100111","trace":"373f1a7b1c167140255c167140373f1a7b1c16713d1a7b1c167140255c167140373f1a7b1c167140373f1a7b1c167140373f1a7b7b7b7b1c16713d1a7b7b1c16713d1a7b1c16713d1a7b7b1c16713d1a7b1c16713d1a7b7b7b1c16713d1a7b1c"},{"id":"random2","table":"da625fa0e3fdf90f086449e074a6558d","mode":2,"q0":0,"stim":"111101110010000100000011101010110100001100011010","trace":"0a4d480a433f7d4852433f1511171548524341171511480a4d1148524d11480a433f15111715480a4341177d48524d11"},{"id":"random3","table":"a3c8c02c8886c8c578354ee6121f7c16","mode":3,"q0":0,"stim":"111000000100000001111010111011000100011100111001","trace":"4b7d4e1256371637161a705050505050504b7d4e3f0408437878784378784355461a7050504b7d4e12561a5e3f04053e"},{"id":"random4","table":"771593505e012624db4d7cefae04eeaa","mode":0,"q0":0,"stim":"110110000001101100000111100001001000001010010110","trace":"563d29444e10751c29444e18181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818181818"},{"id":"random5","table":"15ee7f8995178badd999b6768f1f0c37","mode":1,"q0":1,"stim":"010110100001011101101011010001101111110100101110","trace":"563b7f7167651e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e1e"},{"id":"random6","table":"7948af103228b539903fd758129b94b1","mode":2,"q0":1,"stim":"001010110110010110000001110010101101101110111111","trace":"014749474947491801183801474947491801475450014749183801474947494749180118380118383801183838383838"},{"id":"random7","table":"1ae0d4a4231740d41168165811229d0a","mode":3,"q0":0,"stim":"010110100110000111100110000010101000111000010000","trace":"403a033848320b10403a1f751040403a1f3a1f75103a1f75104040403a0338320b1040403a1f3a035400403a03540040"},{"id":"random8","table":"6dafcb9992e9a190b290e6ddd464d790","mode":0,"q0":0,"stim":"100010000111111010010000001101110111110100100001","trace":"3d631439520a4a4a25674c046d046d046d633d633d633d633d633d63143952631439520a4a25674c046d046d046d046d046d633d63143952633d633d63143952633d633d633d633d63143952631439520a4a25674c046d046d046d631439"},{"id":"random9","table":"177a85912ae37f9afae9d2598c4bdf5a","mode":1,"q0":1,"stim":"101110100001110001010110011111001111010101011110","trace":"0a290c3f4a2d1e6b0c3f4a290c3f4a290c3f4a2d1e6b0c3f4a2d1e6b2929292929292929292929292929292929292929292929292929292929292929292929292929292929292929292929292929292929292929292929292929292929292929"},{"id":"random10","table":"259002c4a1ed65547f9c08862efdd2d2","mode":2,"q0":1,"stim":"101011101001010100001100100010100101001101111100","trace":"58055e064d5e4d3058053058055e064d300530055e4d30055e0606064d3058053058055e06064d5e064d5e4d5e4d3005"},{"id":"random11","table":"d7ca4f94e2ebded43096c1db8aafdb8f","mode":3,"q0":0,"stim":"111001101101111011001000101011111010101100100110","trace":"7f7f7f5354087a424a4b567a4b7c5e724a4b56477b5647777b567a424a4b7c5e4f537e724a424a4b56477b56477b7c00"},{"id":"random12","table":"5fee6a29c6f906eceb5e37014b79c9de","mode":0,"q0":0,"stim":"111010010111101010001110110001001001111010010011","trace":"390625252525252525252525252525252525252525252525252525252525252525252525252525252525252525252525252525252525252525252525252525252525252525252525252525252525252525252525252525252525252525252525"},{"id":"random13","table":"d667eec4df956b727f29140acd6d6a65","mode":1,"q0":0,"stim":"010101101110010001110001010110110111000001101010","trace":"1c146977523f35695e2977695e2977697752251835523f35695e14695e297769775225183552251835523f35695e2977523f356977523f356977523f356977695e14695e14695e2977695e2977523f35695e14"},{"id":"random14","table":"eb292da3874ed00daba9aa9dfcce8431","mode":2,"q0":0,"stim":"101111100011101010000111000100111111101110101100","trace":"09057d7d7d7d7d425754494b3d423e444905425754494b3d4257544905423e7e7e7e7e7e7e44494b3d423e44494b5043"},{"id":"random15","table":"879e3ceb5f7537bf78bd45fe0f3bf618","mode":3,"q0":0,"stim":"110100001101011010101100111110000110011000011001","trace":"5f38574e373076030f38574e374e0b074e374e374e0b07305f387e0b4f460347305f3857305f38573076030f3857305f"},{"id":"random16","table":"f08f242040d07bb15508a4ae6d099295","mode":0,"q0":1,"stim":"101010011111111101010110000111111011101000111000","trace":"7d4a63022302230223022302230223022302230223022302230223022302230223022302230223022302230223022302230223022302230223022302230223022302230223022302230223022302230223022302230223022302230223022302"},{"id":"random17","table":"8bab9e1c918fd589e63d449b543b6f23","mode":1,"q0":0,"stim":"100001110101110100010000101110100010101001110010","trace":"6d564e4473376f6573182f56503771376f6573182f56503771182f564e7771182f564e447b73376f6573182f56503771182f564e7771376f56503771182f5650392f6573182f564e7771182f"},{"id":"random18","table":"5cb4494f939962c4f4e14f234c380ce5","mode":2,"q0":1,"stim":"111111100001001100000101011001011001001011111100","trace":"4c493f4d0b7c49111111113f3444493f344444444449113f34493f344449113f4d17344911113f34493f4d0b7c491111"},{"id":"random19","table":"ae282460983a5d20eef179550b2d59e9","mode":3,"q0":1,"stim":"010101001101110101100111110100000101010001000111","trace":"463b1509044e33004e0d010c4908463b15090846050908080808463b151515151509044e333d0100004e3300004e0d3d"},{"id":"random20","table":"470e6c4f029a3f9b4aa15c2811436158","mode":0,"q0":0,"stim":"001101100000001011110001100000110110110001100000","trace":"5c0431486b6b486b6b484848484848486b486b6b6b6b4848486b6b48484848486b6b486b6b486b6b4848486b6b4848484848"},{"id":"random21","table":"697f431e8db76dbca8f1b07633f7aa7f","mode":1,"q0":1,"stim":"101101011100110110000110011101010011101101110000","trace":"1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f1e293f"},{"id":"random22","table":"fb2f1fceb0ea2697b82ee73e46ab5c8f","mode":2,"q0":0,"stim":"011010011010111101100110111110110011101001000000","trace":"435f7f140e16164b5f140e164b5f7f7f140e4b06164b5f140e4b5f7f7f140e4b06164b5f7f140e16164b061616161616"},{"id":"random23","table":"1aa79c5fb02db43f025e020492095a1a","mode":3,"q0":0,"stim":"010001000110000001101000110000001101001010010100","trace":"473a404732483205141a0d1205141631173a0d12483205141a0d1205141631173a0d124832051a403a40473a403a4047"},{"id":"random24","table":"9762bdc0dbb78977af6b95c4b744c03b","mode":0,"q0":1,"stim":"010110100001101010011010101110011010000100101111","trace":"5e2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f3f2f"},{"id":"random25","table":"e9e48b2d63d575fa3868b44eb9c09943","mode":1,"q0":1,"stim":"101011011100110000110100100111011101001101101111","trace":"102310231023102310231023102310231023102310231023102310231023102310231023102310231023102310231023102310231023102310231023102310231023102310231023102310231023102310231023102310231023102310231023"},{"id":"random26","table":"1d33b585c72a5887a948e22a6bae8a7a","mode":2,"q0":0,"stim":"100001110101111110000001001111011000010001000100","trace":"0b103542570a0a0a570a570a0a0a0a0a0a5772577257720a57720a0a0a0a570a0a577257720a5772570a5772570a5772"},{"id":"random27","table":"e36bc3f8850c3f2711bacccef12e6eb3","mode":3,"q0":1,"stim":"110010011001100100101101000111101111101011000011","trace":"0b0f06064953070e0e41404b0f06064953070e417b0f06495307430f4b0f4b070e0e0e0e0e417b070e0e414003070e0e"},{"id":"random28","table":"e797aad8ebb7d9b265d9c7c8d62d7d32","mode":0,"q0":0,"stim":"001101100010101100010011000100011111101101101001","trace":"3d167d167d0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a3f0a"},{"id":"random29","table":"96475e16e5fec677ec5d0fb60f4f6ce9","mode":1,"q0":1,"stim":"000011000011101010111000000000010100111101100101","trace":"5a7d10777d047b5c255a7d10777d047b5c31561a7d047b7d047b7d047b5c31561a7d10777d10777d10777d10777d10773b5c255a7d10777d047b5c31567d10773b5c31561a7d10773b5c255a7d10"},{"id":"random30","table":"b758fd786390f85777296c7b5660db8a","mode":2,"q0":0,"stim":"101100111010111110101011101001111000000111001110","trace":"38477a5847533f7a58477a033f7a583838477a033f533f7a58477a03403838383847534047534038383847533f7a5847"},{"id":"random31","table":"8d00c408f82f5d41454f2db63e10c94a","mode":3,"q0":1,"stim":"010111111010011000110110010111111110001011101000","trace":"750d050d4e18181818750d05460e187546107d4e060e1875460e060e181818181818187546107d050d4e18750d054610"}]},"waves":[{"key":"usb_fs","title":"USB full speed, 12 Mbit/s DATA0","scenario":"v5_usb_fs","vcd":"data/raw/v5_demos_20261207/rtl/v5_usb_fs.vcd","vcd_sha256":"10b565b30852c3d8f6a9a7a68f7c6f089d811b54ce774e108ae0bef118da8049","log":"data/raw/v5_demos_20261207/rtl/logs/v5_usb_fs.usb_fs.log","summary_path":"data/raw/v5_demos_20261207/rtl/v5_usb_fs_summary.json","lo":30733,"hi":31528,"samples":795,"step_ps":16667,"scale":1,"signals":[{"name":"dp","init":1,"edges":[204,209,214,219,224,229,234,254,259,264,269,304,339,374,379,384,389,394,399,404,409,414,424,434,439,444,449,454,489,494,499,504,509,544,549,559],"pin":"uio[1]"},{"name":"dm","init":0,"edges":[204,209,214,219,224,229,234,254,259,264,269,304,339,374,379,384,389,394,399,404,409,414,424,434,439,444,449,454,489,494,499,504,509,544],"pin":"uio[2]"}],"lanes":[{"key":"packet","label":"Packet","items":[[204,564,"packet-data0","DATA0 [ FF FF 00 05 ]"]]},{"key":"fields","label":"Fields","items":[[204,244,"sync-ok","SYNC: 00000001"],[244,284,"pid","PID: DATA0"],[284,328,"data","Databyte: FF"],[328,373,"data","Databyte: FF"],[378,419,"data","Databyte: 00"],[419,458,"data","Databyte: 05"],[458,543,"crc16-ok","CRC16: 0xFC3F"]]},{"key":"bits","label":"Bits / stuff","items":[[204,209,"bit","0"],[209,214,"bit","0"],[214,219,"bit","0"],[219,224,"bit","0"],[224,229,"bit","0"],[229,234,"bit","0"],[234,239,"bit","0"],[239,244,"bit","1"],[244,248,"bit","1"],[248,253,"bit","1"],[253,258,"bit","0"],[258,263,"bit","0"],[263,268,"bit","0"],[268,273,"bit","0"],[273,279,"bit","1"],[279,284,"bit","1"],[284,288,"bit","1"],[288,293,"bit","1"],[293,298,"bit","1"],[298,303,"bit","1"],[303,308,"stuffbit","Stuff bit: 0"],[308,313,"bit","1"],[313,318,"bit","1"],[318,323,"bit","1"],[323,328,"bit","1"],[328,333,"bit","1"],[333,338,"bit","1"],[338,343,"stuffbit","Stuff bit: 0"],[343,348,"bit","1"],[348,353,"bit","1"],[353,358,"bit","1"],[358,363,"bit","1"],[363,368,"bit","1"],[368,373,"bit","1"],[373,378,"stuffbit","Stuff bit: 0"],[378,383,"bit","0"],[383,389,"bit","0"],[389,394,"bit","0"],[394,399,"bit","0"],[399,403,"bit","0"],[403,408,"bit","0"],[408,413,"bit","0"],[413,419,"bit","0"],[419,424,"bit","1"],[424,429,"bit","0"],[429,434,"bit","1"],[434,439,"bit","0"],[439,444,"bit","0"],[444,448,"bit","0"],[448,453,"bit","0"],[453,458,"bit","0"],[458,463,"bit","1"],[463,468,"bit","1"],[468,473,"bit","1"],[473,478,"bit","1"],[478,483,"bit","1"],[483,488,"bit","1"],[488,493,"stuffbit","Stuff bit: 0"],[493,499,"bit","0"],[499,504,"bit","0"],[504,509,"bit","0"],[509,514,"bit","0"],[514,518,"bit","1"],[518,523,"bit","1"],[523,528,"bit","1"],[528,533,"bit","1"],[533,538,"bit","1"],[538,543,"bit","1"],[543,548,"stuffbit","Stuff bit: 0"]]},{"key":"symbols","label":"Symbols","items":[[204,209,"sym-k","K"],[209,214,"sym-j","J"],[214,219,"sym-k","K"],[219,224,"sym-j","J"],[224,229,"sym-k","K"],[229,234,"sym-j","J"],[234,239,"sym-k","K"],[239,244,"sym-k","K"],[244,248,"sym-k","K"],[248,253,"sym-k","K"],[253,258,"sym-j","J"],[258,263,"sym-k","K"],[263,268,"sym-j","J"],[268,273,"sym-k","K"],[273,279,"sym-k","K"],[279,284,"sym-k","K"],[284,288,"sym-k","K"],[288,293,"sym-k","K"],[293,298,"sym-k","K"],[298,303,"sym-k","K"],[303,308,"sym-j","J"],[308,313,"sym-j","J"],[313,318,"sym-j","J"],[318,323,"sym-j","J"],[323,328,"sym-j","J"],[328,333,"sym-j","J"],[333,338,"sym-j","J"],[338,343,"sym-k","K"],[343,348,"sym-k","K"],[348,353,"sym-k","K"],[353,358,"sym-k","K"],[358,363,"sym-k","K"],[363,368,"sym-k","K"],[368,373,"sym-k","K"],[373,378,"sym-j","J"],[378,383,"sym-k","K"],[383,389,"sym-j","J"],[389,394,"sym-k","K"],[394,399,"sym-j","J"],[399,403,"sym-k","K"],[403,408,"sym-j","J"],[408,413,"sym-k","K"],[413,419,"sym-j","J"],[419,424,"sym-j","J"],[424,429,"sym-k","K"],[429,434,"sym-k","K"],[434,439,"sym-j","J"],[439,444,"sym-k","K"],[444,448,"sym-j","J"],[448,453,"sym-k","K"],[453,458,"sym-j","J"],[458,463,"sym-j","J"],[463,468,"sym-j","J"],[468,473,"sym-j","J"],[473,478,"sym-j","J"],[478,483,"sym-j","J"],[483,488,"sym-j","J"],[488,493,"sym-k","K"],[493,499,"sym-j","J"],[499,504,"sym-k","K"],[504,509,"sym-j","J"],[509,514,"sym-k","K"],[514,518,"sym-k","K"],[518,523,"sym-k","K"],[523,528,"sym-k","K"],[528,533,"sym-k","K"],[533,538,"sym-k","K"],[538,543,"sym-k","K"],[543,548,"sym-j","J"],[548,553,"sym-se0","SE0"],[553,559,"sym-se0","SE0"],[559,564,"sym-j","J"]]},{"key":"markers","label":"SOP / EOP","items":[[204,204,"sop","SOP"],[548,564,"eop","EOP"]]}],"argv":["sigrok-cli","-i","data/raw/v5_demos_20261207/rtl/v5_usb_fs.vcd","-I","vcd:downsample=16667","-P","usb_signalling:dp=metronome.dp:dm=metronome.dm:signalling=full-speed,usb_packet:signalling=full-speed","--protocol-decoder-ann-class","--protocol-decoder-samplenum"],"exit":0,"stderr":"","stdout":"204-204 usb_signalling-1: sop: SOP\n204-209 usb_signalling-1: bit: 0\n204-209 usb_signalling-1: sym-k: K\n209-214 usb_signalling-1: bit: 0\n209-214 usb_signalling-1: sym-j: J\n214-219 usb_signalling-1: bit: 0\n214-219 usb_signalling-1: sym-k: K\n219-224 usb_signalling-1: bit: 0\n219-224 usb_signalling-1: sym-j: J\n224-229 usb_signalling-1: bit: 0\n224-229 usb_signalling-1: sym-k: K\n229-234 usb_signalling-1: bit: 0\n229-234 usb_signalling-1: sym-j: J\n234-239 usb_signalling-1: bit: 0\n234-239 usb_signalling-1: sym-k: K\n239-244 usb_signalling-1: bit: 1\n239-244 usb_signalling-1: sym-k: K\n244-248 usb_signalling-1: bit: 1\n244-248 usb_signalling-1: sym-k: K\n248-253 usb_signalling-1: bit: 1\n248-253 usb_signalling-1: sym-k: K\n253-258 usb_signalling-1: bit: 0\n253-258 usb_signalling-1: sym-j: J\n258-263 usb_signalling-1: bit: 0\n258-263 usb_signalling-1: sym-k: K\n263-268 usb_signalling-1: bit: 0\n263-268 usb_signalling-1: sym-j: J\n268-273 usb_signalling-1: bit: 0\n268-273 usb_signalling-1: sym-k: K\n273-279 usb_signalling-1: bit: 1\n273-279 usb_signalling-1: sym-k: K\n279-284 usb_signalling-1: bit: 1\n279-284 usb_signalling-1: sym-k: K\n284-288 usb_signalling-1: bit: 1\n284-288 usb_signalling-1: sym-k: K\n288-293 usb_signalling-1: bit: 1\n288-293 usb_signalling-1: sym-k: K\n293-298 usb_signalling-1: bit: 1\n293-298 usb_signalling-1: sym-k: K\n298-303 usb_signalling-1: bit: 1\n298-303 usb_signalling-1: sym-k: K\n303-308 usb_signalling-1: stuffbit: Stuff bit: 0\n303-308 usb_signalling-1: sym-j: J\n308-313 usb_signalling-1: bit: 1\n308-313 usb_signalling-1: sym-j: J\n313-318 usb_signalling-1: bit: 1\n313-318 usb_signalling-1: sym-j: J\n318-323 usb_signalling-1: bit: 1\n318-323 usb_signalling-1: sym-j: J\n323-328 usb_signalling-1: bit: 1\n323-328 usb_signalling-1: sym-j: J\n328-333 usb_signalling-1: bit: 1\n328-333 usb_signalling-1: sym-j: J\n333-338 usb_signalling-1: bit: 1\n333-338 usb_signalling-1: sym-j: J\n338-343 usb_signalling-1: stuffbit: Stuff bit: 0\n338-343 usb_signalling-1: sym-k: K\n343-348 usb_signalling-1: bit: 1\n343-348 usb_signalling-1: sym-k: K\n348-353 usb_signalling-1: bit: 1\n348-353 usb_signalling-1: sym-k: K\n353-358 usb_signalling-1: bit: 1\n353-358 usb_signalling-1: sym-k: K\n358-363 usb_signalling-1: bit: 1\n358-363 usb_signalling-1: sym-k: K\n363-368 usb_signalling-1: bit: 1\n363-368 usb_signalling-1: sym-k: K\n368-373 usb_signalling-1: bit: 1\n368-373 usb_signalling-1: sym-k: K\n373-378 usb_signalling-1: stuffbit: Stuff bit: 0\n373-378 usb_signalling-1: sym-j: J\n378-383 usb_signalling-1: bit: 0\n378-383 usb_signalling-1: sym-k: K\n383-389 usb_signalling-1: bit: 0\n383-389 usb_signalling-1: sym-j: J\n389-394 usb_signalling-1: bit: 0\n389-394 usb_signalling-1: sym-k: K\n394-399 usb_signalling-1: bit: 0\n394-399 usb_signalling-1: sym-j: J\n399-403 usb_signalling-1: bit: 0\n399-403 usb_signalling-1: sym-k: K\n403-408 usb_signalling-1: bit: 0\n403-408 usb_signalling-1: sym-j: J\n408-413 usb_signalling-1: bit: 0\n408-413 usb_signalling-1: sym-k: K\n413-419 usb_signalling-1: bit: 0\n413-419 usb_signalling-1: sym-j: J\n419-424 usb_signalling-1: bit: 1\n419-424 usb_signalling-1: sym-j: J\n424-429 usb_signalling-1: bit: 0\n424-429 usb_signalling-1: sym-k: K\n429-434 usb_signalling-1: bit: 1\n429-434 usb_signalling-1: sym-k: K\n434-439 usb_signalling-1: bit: 0\n434-439 usb_signalling-1: sym-j: J\n439-444 usb_signalling-1: bit: 0\n439-444 usb_signalling-1: sym-k: K\n444-448 usb_signalling-1: bit: 0\n444-448 usb_signalling-1: sym-j: J\n448-453 usb_signalling-1: bit: 0\n448-453 usb_signalling-1: sym-k: K\n453-458 usb_signalling-1: bit: 0\n453-458 usb_signalling-1: sym-j: J\n458-463 usb_signalling-1: bit: 1\n458-463 usb_signalling-1: sym-j: J\n463-468 usb_signalling-1: bit: 1\n463-468 usb_signalling-1: sym-j: J\n468-473 usb_signalling-1: bit: 1\n468-473 usb_signalling-1: sym-j: J\n473-478 usb_signalling-1: bit: 1\n473-478 usb_signalling-1: sym-j: J\n478-483 usb_signalling-1: bit: 1\n478-483 usb_signalling-1: sym-j: J\n483-488 usb_signalling-1: bit: 1\n483-488 usb_signalling-1: sym-j: J\n488-493 usb_signalling-1: stuffbit: Stuff bit: 0\n488-493 usb_signalling-1: sym-k: K\n493-499 usb_signalling-1: bit: 0\n493-499 usb_signalling-1: sym-j: J\n499-504 usb_signalling-1: bit: 0\n499-504 usb_signalling-1: sym-k: K\n504-509 usb_signalling-1: bit: 0\n504-509 usb_signalling-1: sym-j: J\n509-514 usb_signalling-1: bit: 0\n509-514 usb_signalling-1: sym-k: K\n514-518 usb_signalling-1: bit: 1\n514-518 usb_signalling-1: sym-k: K\n518-523 usb_signalling-1: bit: 1\n518-523 usb_signalling-1: sym-k: K\n523-528 usb_signalling-1: bit: 1\n523-528 usb_signalling-1: sym-k: K\n528-533 usb_signalling-1: bit: 1\n528-533 usb_signalling-1: sym-k: K\n533-538 usb_signalling-1: bit: 1\n533-538 usb_signalling-1: sym-k: K\n538-543 usb_signalling-1: bit: 1\n538-543 usb_signalling-1: sym-k: K\n543-548 usb_signalling-1: stuffbit: Stuff bit: 0\n543-548 usb_signalling-1: sym-j: J\n548-553 usb_signalling-1: sym-se0: SE0\n553-559 usb_signalling-1: sym-se0: SE0\n559-564 usb_signalling-1: sym-j: J\n204-244 usb_packet-1: sync-ok: SYNC: 00000001\n244-284 usb_packet-1: pid: PID: DATA0\n284-328 usb_packet-1: data: Databyte: FF\n328-373 usb_packet-1: data: Databyte: FF\n378-419 usb_packet-1: data: Databyte: 00\n419-458 usb_packet-1: data: Databyte: 05\n458-543 usb_packet-1: crc16-ok: CRC16: 0xFC3F\n204-564 usb_packet-1: packet-data0: DATA0 [ FF FF 00 05 ]\n548-564 usb_signalling-1: eop: EOP","rtl_cycles":35576,"mismatches":0,"spi_sck":"clk/16","sram":"IHP behavioural models, zeroed"},{"key":"can","title":"CAN 2.0A, 1 Mbit/s","scenario":"v5_can","vcd":"data/raw/v5_demos_20261207/rtl/v5_can.vcd","vcd_sha256":"f17cf8dec6be27e07b004d8b8e1e22d296150e5ac036974917b17609e5a1111c","log":"data/raw/v5_demos_20261207/rtl/logs/v5_can.can.log","summary_path":"data/raw/v5_demos_20261207/rtl/v5_can_summary.json","lo":21721,"hi":26921,"samples":5200,"step_ps":16667,"scale":1,"signals":[{"name":"can","init":1,"edges":[444,564,624,684,744,804,864,1044,1164,1464,1584,1884,1944,2244,2544,2784,2844,2904,3204,3264,3444,3504,3684,3744],"pin":"uio[1]"}],"lanes":[{"key":"fields","label":"Fields","items":[[444,502,"sof","Start of frame"],[504,1162,"id","Identifier: 675 (0x2a3)"],[1164,1222,"rtr","Remote transmission request: data frame"],[1224,1282,"ide","Identifier extension bit: standard frame"],[1284,1342,"reserved-bit","Reserved bit 0: 0"],[1344,1642,"dlc","Data length code: 2"],[1644,2182,"data","Data byte 0: 0x00"],[2184,2782,"data","Data byte 1: 0x78"],[2784,3742,"crc-sequence","CRC-15 sequence: 0x5fee"],[3744,3802,"crc-delimiter","CRC delimiter: 1"],[3804,3862,"ack-slot","ACK slot: NACK"],[3864,3922,"ack-delimiter","ACK delimiter: 1"],[3924,4342,"eof","End of frame"]]},{"key":"bits","label":"Bits / stuff","items":[[444,502,"bit","0"],[504,562,"bit","0"],[564,622,"bit","1"],[624,682,"bit","0"],[684,742,"bit","1"],[744,802,"bit","0"],[804,862,"bit","1"],[864,922,"bit","0"],[924,982,"bit","0"],[984,1042,"bit","0"],[1044,1102,"bit","1"],[1104,1162,"bit","1"],[1164,1222,"bit","0"],[1224,1282,"bit","0"],[1284,1342,"bit","0"],[1344,1402,"bit","0"],[1404,1462,"bit","0"],[1464,1522,"stuff-bit","1"],[1524,1582,"bit","1"],[1584,1642,"bit","0"],[1644,1702,"bit","0"],[1704,1762,"bit","0"],[1764,1822,"bit","0"],[1824,1882,"bit","0"],[1884,1942,"stuff-bit","1"],[1944,2002,"bit","0"],[2004,2062,"bit","0"],[2064,2122,"bit","0"],[2124,2182,"bit","0"],[2184,2242,"bit","0"],[2244,2302,"stuff-bit","1"],[2304,2362,"bit","1"],[2364,2422,"bit","1"],[2424,2482,"bit","1"],[2484,2542,"bit","1"],[2544,2602,"stuff-bit","0"],[2604,2662,"bit","0"],[2664,2722,"bit","0"],[2724,2782,"bit","0"],[2784,2842,"bit","1"],[2844,2902,"bit","0"],[2904,2962,"bit","1"],[2964,3022,"bit","1"],[3024,3082,"bit","1"],[3084,3142,"bit","1"],[3144,3202,"bit","1"],[3204,3262,"stuff-bit","0"],[3264,3322,"bit","1"],[3324,3382,"bit","1"],[3384,3442,"bit","1"],[3444,3502,"bit","0"],[3504,3562,"bit","1"],[3564,3622,"bit","1"],[3624,3682,"bit","1"],[3684,3742,"bit","0"],[3744,3802,"bit","1"],[3804,3862,"bit","1"],[3864,3922,"bit","1"],[3924,3982,"bit","1"],[3984,4042,"bit","1"],[4044,4102,"bit","1"],[4104,4162,"bit","1"],[4164,4222,"bit","1"],[4224,4282,"bit","1"],[4284,4342,"bit","1"]]}],"argv":["sigrok-cli","-i","data/raw/v5_demos_20261207/rtl/v5_can.vcd","-I","vcd:downsample=16667","-P","can:can_rx=metronome.can:nominal_bitrate=1000000","--protocol-decoder-ann-class","--protocol-decoder-samplenum"],"exit":0,"stderr":"sr: input/vcd: Suspiciously low overall change rate (total min TS delta 60).\nsr: input/vcd: Suggest higher downsample value, like 166670.","stdout":"444-502 can-1: bit: 0\n444-502 can-1: sof: Start of frame\n504-562 can-1: bit: 0\n564-622 can-1: bit: 1\n624-682 can-1: bit: 0\n684-742 can-1: bit: 1\n744-802 can-1: bit: 0\n804-862 can-1: bit: 1\n864-922 can-1: bit: 0\n924-982 can-1: bit: 0\n984-1042 can-1: bit: 0\n1044-1102 can-1: bit: 1\n1104-1162 can-1: bit: 1\n504-1162 can-1: id: Identifier: 675 (0x2a3)\n1164-1222 can-1: bit: 0\n1224-1282 can-1: bit: 0\n1224-1282 can-1: ide: Identifier extension bit: standard frame\n1284-1342 can-1: bit: 0\n1284-1342 can-1: reserved-bit: Reserved bit 0: 0\n1164-1222 can-1: rtr: Remote transmission request: data frame\n1344-1402 can-1: bit: 0\n1404-1462 can-1: bit: 0\n1464-1522 can-1: stuff-bit: 1\n1524-1582 can-1: bit: 1\n1584-1642 can-1: bit: 0\n1344-1642 can-1: dlc: Data length code: 2\n1644-1702 can-1: bit: 0\n1704-1762 can-1: bit: 0\n1764-1822 can-1: bit: 0\n1824-1882 can-1: bit: 0\n1884-1942 can-1: stuff-bit: 1\n1944-2002 can-1: bit: 0\n2004-2062 can-1: bit: 0\n2064-2122 can-1: bit: 0\n2124-2182 can-1: bit: 0\n2184-2242 can-1: bit: 0\n2244-2302 can-1: stuff-bit: 1\n2304-2362 can-1: bit: 1\n2364-2422 can-1: bit: 1\n2424-2482 can-1: bit: 1\n2484-2542 can-1: bit: 1\n2544-2602 can-1: stuff-bit: 0\n2604-2662 can-1: bit: 0\n2664-2722 can-1: bit: 0\n2724-2782 can-1: bit: 0\n1644-2182 can-1: data: Data byte 0: 0x00\n2184-2782 can-1: data: Data byte 1: 0x78\n2784-2842 can-1: bit: 1\n2844-2902 can-1: bit: 0\n2904-2962 can-1: bit: 1\n2964-3022 can-1: bit: 1\n3024-3082 can-1: bit: 1\n3084-3142 can-1: bit: 1\n3144-3202 can-1: bit: 1\n3204-3262 can-1: stuff-bit: 0\n3264-3322 can-1: bit: 1\n3324-3382 can-1: bit: 1\n3384-3442 can-1: bit: 1\n3444-3502 can-1: bit: 0\n3504-3562 can-1: bit: 1\n3564-3622 can-1: bit: 1\n3624-3682 can-1: bit: 1\n3684-3742 can-1: bit: 0\n2784-3742 can-1: crc-sequence: CRC-15 sequence: 0x5fee\n3744-3802 can-1: bit: 1\n3744-3802 can-1: crc-delimiter: CRC delimiter: 1\n3804-3862 can-1: bit: 1\n3804-3862 can-1: ack-slot: ACK slot: NACK\n3864-3922 can-1: bit: 1\n3864-3922 can-1: ack-delimiter: ACK delimiter: 1\n3924-3982 can-1: bit: 1\n3984-4042 can-1: bit: 1\n4044-4102 can-1: bit: 1\n4104-4162 can-1: bit: 1\n4164-4222 can-1: bit: 1\n4224-4282 can-1: bit: 1\n4284-4342 can-1: bit: 1\n3924-4342 can-1: eof: End of frame","rtl_cycles":30841,"mismatches":0,"spi_sck":"clk/16","sram":"IHP behavioural models, zeroed"},{"key":"nec_ir","title":"NEC infrared (pulse distance)","scenario":"v5_nec_ir","vcd":"data/raw/v5_demos_20261207/rtl/v5_nec_ir.vcd","vcd_sha256":"8d6fe56de6a266e424f9c7e6b46a0aa8d6d7087c64c85661a05e83ed9bdbcf92","log":"data/raw/v5_demos_20261207/rtl/logs/v5_nec_ir.ir_nec.log","summary_path":"data/raw/v5_demos_20261207/rtl/v5_nec_ir_summary.json","lo":12533,"hi":72133,"samples":59600,"step_ps":1250025,"scale":75,"signals":[{"name":"ir","init":0,"edges":[3354,10554,14154,14604,15954,16404,16854,17304,17754,18204,19554,20004,21354,21804,22254,22704,24054,24504,24954,25404,25854,26304,27654,28104,29454,29904,30354,30804,31254,31704,33054,33504,33954,34404,35754,36204,36654,37104,38454,38904,40254,40704,41154,41604,42954,43404,43854,44304,44754,45204,45654,46104,47454,47904,48354,48804,49254,49704,51054,51504,51954,52404,53754,54204,55554,56004,57354,57804],"pin":"uio[1]"}],"lanes":[{"key":"device","label":"Remote","items":[[3354,57802,"remote","Unknown device: Unknown"]]},{"key":"fields","label":"Frame","items":[[3354,14154,"leader-code","Leader code"],[14154,24954,"addr","Address: 0x59"],[24954,35754,"addr-inv","Address#: 0xA6"],[35754,45654,"cmd","Command: 0x16"],[45654,57354,"cmd-inv","Command#: 0xE9"],[57354,57802,"stop-bit","Stop bit"]]},{"key":"timing","label":"Leader","items":[[3354,10554,"agc-pulse","AGC pulse"],[10554,14154,"longpause","Long pause"]]},{"key":"bits","label":"Bits","items":[[14154,15954,"bit","1"],[15954,16854,"bit","0"],[16854,17754,"bit","0"],[17754,19554,"bit","1"],[19554,21354,"bit","1"],[21354,22254,"bit","0"],[22254,24054,"bit","1"],[24054,24954,"bit","0"],[24954,25854,"bit","0"],[25854,27654,"bit","1"],[27654,29454,"bit","1"],[29454,30354,"bit","0"],[30354,31254,"bit","0"],[31254,33054,"bit","1"],[33054,33954,"bit","0"],[33954,35754,"bit","1"],[35754,36654,"bit","0"],[36654,38454,"bit","1"],[38454,40254,"bit","1"],[40254,41154,"bit","0"],[41154,42954,"bit","1"],[42954,43854,"bit","0"],[43854,44754,"bit","0"],[44754,45654,"bit","0"],[45654,47454,"bit","1"],[47454,48354,"bit","0"],[48354,49254,"bit","0"],[49254,51054,"bit","1"],[51054,51954,"bit","0"],[51954,53754,"bit","1"],[53754,55554,"bit","1"],[55554,57354,"bit","1"]]}],"argv":["sigrok-cli","-i","data/raw/v5_demos_20261207/rtl/v5_nec_ir.vcd","-I","vcd:downsample=1250025","-P","ir_nec:ir=metronome.ir:polarity=active-high","--protocol-decoder-ann-class","--protocol-decoder-samplenum"],"exit":0,"stderr":"sr: input/vcd: Suspiciously low overall change rate (total min TS delta 450).\nsr: input/vcd: Suggest higher downsample value, like 125002500.","stdout":"3354-10554 ir_nec-1: agc-pulse: AGC pulse\n10554-14154 ir_nec-1: longpause: Long pause\n3354-14154 ir_nec-1: leader-code: Leader code\n14154-15954 ir_nec-1: bit: 1\n15954-16854 ir_nec-1: bit: 0\n16854-17754 ir_nec-1: bit: 0\n17754-19554 ir_nec-1: bit: 1\n19554-21354 ir_nec-1: bit: 1\n21354-22254 ir_nec-1: bit: 0\n22254-24054 ir_nec-1: bit: 1\n24054-24954 ir_nec-1: bit: 0\n14154-24954 ir_nec-1: addr: Address: 0x59\n24954-25854 ir_nec-1: bit: 0\n25854-27654 ir_nec-1: bit: 1\n27654-29454 ir_nec-1: bit: 1\n29454-30354 ir_nec-1: bit: 0\n30354-31254 ir_nec-1: bit: 0\n31254-33054 ir_nec-1: bit: 1\n33054-33954 ir_nec-1: bit: 0\n33954-35754 ir_nec-1: bit: 1\n24954-35754 ir_nec-1: addr-inv: Address#: 0xA6\n35754-36654 ir_nec-1: bit: 0\n36654-38454 ir_nec-1: bit: 1\n38454-40254 ir_nec-1: bit: 1\n40254-41154 ir_nec-1: bit: 0\n41154-42954 ir_nec-1: bit: 1\n42954-43854 ir_nec-1: bit: 0\n43854-44754 ir_nec-1: bit: 0\n44754-45654 ir_nec-1: bit: 0\n35754-45654 ir_nec-1: cmd: Command: 0x16\n45654-47454 ir_nec-1: bit: 1\n47454-48354 ir_nec-1: bit: 0\n48354-49254 ir_nec-1: bit: 0\n49254-51054 ir_nec-1: bit: 1\n51054-51954 ir_nec-1: bit: 0\n51954-53754 ir_nec-1: bit: 1\n53754-55554 ir_nec-1: bit: 1\n55554-57354 ir_nec-1: bit: 1\n45654-57354 ir_nec-1: cmd-inv: Command#: 0xE9\n57354-57802 ir_nec-1: stop-bit: Stop bit\n3354-57802 ir_nec-1: remote: Unknown device: Unknown","rtl_cycles":74753,"mismatches":0,"spi_sck":"clk/16","sram":"IHP behavioural models, zeroed"}],"tiers":[["v5-sigrok","v5 RTL + sigrok-cli","Full-chip Icarus RTL in lockstep with the cycle model; the RTL pin VCD decoded by stock sigrok-cli."],["v5-rtl","v5 RTL lockstep","Full-chip Icarus RTL in lockstep with the cycle model; checked by in-repository decoders or SPI read-back."],["v4-on-v5","v4 regression on earlier v5 tree","v4 behaviour re-run on the v5 tree before the final Prototype B freeze-flop split (RTL, compiler or model as stated). Not re-run on the final RTL."],["campaign","50-family campaign (v4 RTL)","Transmit-waveform campaign decoded by sigrok-cli on RTL baseline 1b9257d. Not re-run on v5."],["v4-qual","v4 physical / formal","Earlier qualification of v4 netlists and RTL. It does not carry over to v5."],["pending","Pending / not claimed","No v5 evidence yet. Listed so the gaps are visible."]],"evidence":[{"tier":"v5-sigrok","name":"USB full speed TX/RX, 12 Mbit/s","status":"PASS","result":"sigrok usb_packet: DATA0 [ FF FF 00 05 ], CRC16: 0xFC3F, 5 stuff bits. One loopback DATA0 packet: no enumeration or handshake. 35,576 RTL cycles, 0 pin mismatches.","source":"data/raw/v5_demos_20261207/rtl/v5_usb_fs_summary.json","rev":"b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08","kind":"protocol"},{"tier":"v5-sigrok","name":"CAN 2.0A TX/RX, 1 Mbit/s","status":"PASS","result":"sigrok can: ID 0x2a3, data 0078, CRC-15 0x5fee, ACK slot NACK (no second node). sigrok does not verify CRC-15; the in-repo decoder does. 30,841 RTL cycles, 0 pin mismatches.","source":"data/raw/v5_demos_20261207/rtl/v5_can_summary.json","rev":"b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08","kind":"protocol"},{"tier":"v5-sigrok","name":"NEC infrared TX (MOD2 + LCT)","status":"PASS","result":"sigrok ir_nec: address 0x59, command 0x16. Unit shortened to 450 cycles (VCD time stretched x75). 74,753 RTL cycles, 0 pin mismatches.","source":"data/raw/v5_demos_20261207/rtl/v5_nec_ir_summary.json","rev":"b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08","kind":"protocol"},{"tier":"v5-rtl","name":"HDLC TX/RX stuffing","status":"PASS","result":"Frame ff037e7dff3e1ff87c0076351c8b, FCS 0x8b1c, 9 stuff bits. 28,607 RTL cycles, 0 pin mismatches.","source":"data/raw/v5_demos_20261207/rtl/v5_hdlc_summary.json","rev":"b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08","kind":"protocol"},{"tier":"v5-rtl","name":"Biphase mark TX","status":"PASS","result":"Data b20f00ff5a, half bit 4 cycles. 15,421 RTL cycles, 0 pin mismatches.","source":"data/raw/v5_demos_20261207/rtl/v5_bmc_summary.json","rev":"b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08","kind":"protocol"},{"tier":"v5-rtl","name":"Direct stream TX to pad to RX, 15 Mbit/s","status":"PASS","result":"32 bytes, no core moves (model instruction trace). 28,561 RTL cycles, 0 pin mismatches.","source":"data/raw/v5_demos_20261207/rtl/v5_direct_mod4_summary.json","rev":"b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08","kind":"capability"},{"tier":"v5-rtl","name":"Direct stream TX to pad to RX, 30 Mbit/s","status":"PASS","result":"32 bytes, no core moves (model instruction trace). 28,049 RTL cycles, 0 pin mismatches.","source":"data/raw/v5_demos_20261207/rtl/v5_direct_mod2_summary.json","rev":"b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08","kind":"capability"},{"tier":"v5-rtl","name":"Duplex TX + RX on one pin, 15 Mbit/s","status":"PASS","result":"16 bytes. 18,921 RTL cycles, 0 pin mismatches.","source":"data/raw/v5_demos_20261207/rtl/v5_duplex_summary.json","rev":"b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08","kind":"capability"},{"tier":"v5-rtl","name":"TMMASK = 0: early follower edge flags TAPMISS","status":"PASS","result":"LRT.STAT 0x1, ERRSUM 0x4 as expected. 8,267 RTL cycles, 0 pin mismatches.","source":"data/raw/v5_demos_20261207/rtl/v5_tmmask_0_summary.json","rev":"b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08","kind":"capability"},{"tier":"v5-rtl","name":"TMMASK = 1 suppresses TAPMISS","status":"PASS","result":"ERRSUM 0. 8,267 RTL cycles, 0 pin mismatches.","source":"data/raw/v5_demos_20261207/rtl/v5_tmmask_1_summary.json","rev":"b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08","kind":"capability"},{"tier":"v5-rtl","name":"Fault: unstuffed USB sets LCTERR","status":"PASS","result":"LRT1.STAT 0x2, write-1-to-clear verified. 36,510 RTL cycles, 0 pin mismatches.","source":"data/raw/v5_demos_20261207/rtl/v5_usb_fs_bad_summary.json","rev":"b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08","kind":"fault"},{"tier":"v5-rtl","name":"Fault: six equal CAN bits set LCTERR","status":"PASS","result":"LRT1.STAT 0x2. 27,109 RTL cycles, 0 pin mismatches.","source":"data/raw/v5_demos_20261207/rtl/v5_can_bad_summary.json","rev":"b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08","kind":"fault"},{"tier":"v5-rtl","name":"Audit counterexample: cfg pipe host start race","status":"PASS","result":"RTL behaviour is normative; model corrected to match (SPEC 14.7). 15,029 RTL cycles, 0 pin mismatches.","source":"data/raw/v5_demos_20261207/rtl/v5_audit_cfg_pipe_host_start_race_summary.json","rev":"b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08","kind":"audit"},{"tier":"v5-rtl","name":"Audit counterexample: frozen follow sc clear","status":"PASS","result":"RTL behaviour is normative; model corrected to match (SPEC 14.7). 14,943 RTL cycles, 0 pin mismatches.","source":"data/raw/v5_demos_20261207/rtl/v5_audit_frozen_follow_sc_clear_summary.json","rev":"b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08","kind":"audit"},{"tier":"v5-rtl","name":"Audit counterexample: frozen replay rewind nv clear","status":"PASS","result":"RTL behaviour is normative; model corrected to match (SPEC 14.7). 14,065 RTL cycles, 0 pin mismatches.","source":"data/raw/v5_demos_20261207/rtl/v5_audit_frozen_replay_rewind_nv_clear_summary.json","rev":"b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08","kind":"audit"},{"tier":"v5-rtl","name":"Audit counterexample: mod2 zero wrap 65536","status":"PASS","result":"RTL behaviour is normative; model corrected to match (SPEC 14.7). 13,525 RTL cycles, 0 pin mismatches.","source":"data/raw/v5_demos_20261207/rtl/v5_audit_mod2_zero_wrap_65536_summary.json","rev":"b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08","kind":"audit"},{"tier":"v4-on-v5","name":"JTAG TAP driven by unmodified OpenOCD","status":"PASS","result":"3 passed; 235,260 full-chip RTL cycles, 0 pin mismatches.","source":"data/processed/v5_demos_20261207/report.md","rev":"b73d84f + uncommitted pre-Prototype-B v5 tree, 2026-12-07/08","kind":"protocol"},{"tier":"v4-on-v5","name":"Score compiler and protocol library suites","status":"PASS","result":"365 passed, 1 skipped, 1 xfailed (includes one full-chip Icarus lockstep module).","source":"data/processed/v5_demos_20261207/report.md","rev":"b73d84f + uncommitted pre-Prototype-B v5 tree, 2026-12-07/08","kind":"suite"},{"tier":"v4-on-v5","name":"Auto-learning firmware (UART / Manchester)","status":"PASS","result":"45 passed. Cycle model only.","source":"data/processed/v5_demos_20261207/report.md","rev":"b73d84f + uncommitted pre-Prototype-B v5 tree, 2026-12-07/08","kind":"protocol"},{"tier":"v4-on-v5","name":"Tri-protocol hub: UART + SPI + Manchester at once","status":"PASS","result":"4 model scenarios and 1 RTL lockstep run (195,553 cycles, 0 mismatches).","source":"data/processed/v5_demos_20261207/report.md","rev":"b73d84f + uncommitted pre-Prototype-B v5 tree, 2026-12-07/08","kind":"protocol"},{"tier":"campaign","name":"uart","status":"PASS","result":"sigrok decode matches (model and full-chip RTL). Also v2 (r4b netlist) RTL, gate and SDF playback.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"spi","status":"PASS","result":"sigrok decode matches (model and full-chip RTL). Also v2 (r4b netlist) RTL, gate and SDF playback.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"i2c","status":"PASS","result":"sigrok decode matches (model and full-chip RTL). Also v2 (r4b netlist) RTL, gate and SDF playback.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"usb_ls","status":"PASS","result":"sigrok decode matches (model and full-chip RTL). Also v2 (r4b netlist) RTL, gate and SDF playback.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"ethernet_10baset","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim. Also v2 (r4b netlist) RTL, gate and SDF playback.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"jtag","status":"PASS","result":"sigrok decode matches (model and full-chip RTL). Also v2 (r4b netlist) RTL, gate and SDF playback.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"swd","status":"PASS","result":"sigrok decode matches (model and full-chip RTL). Passed after a test-vector fix; only this family was re-run. Also v2 (r4b netlist) RTL, gate and SDF playback.","source":"data/raw/sigrok_20261207_fix4/manifest.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"ps2","status":"PASS","result":"sigrok decode matches (model and full-chip RTL). Also v2 (r4b netlist) RTL, gate and SDF playback.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"can","status":"PASS","result":"sigrok decode matches (model and full-chip RTL). Passed after a test-vector fix; only this family was re-run. Also v2 (r4b netlist) RTL, gate and SDF playback.","source":"data/raw/sigrok_20261207_fix4/manifest.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"custom_hdlc","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim. Also v2 (r4b netlist) RTL, gate and SDF playback.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"original protocol"},{"tier":"campaign","name":"custom_diffman","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim. Also v2 (r4b netlist) RTL, gate and SDF playback.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"original protocol"},{"tier":"campaign","name":"biss_c_position_fragment","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model and full-chip RTL). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"hc595_shift_latch","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model and full-chip RTL). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"hub75_row_fragment","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model and full-chip RTL). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"i2s_philips","status":"PASS","result":"sigrok decode matches (model and full-chip RTL).","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"microwire_93c46_write","status":"DECODER_LIMIT","result":"Decoder cannot express the vector (model and full-chip RTL). Not counted as a pass.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"mipi_rffe_register_write","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model and full-chip RTL). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"qspi_dual_io_fragment","status":"DECODER_LIMIT","result":"Decoder cannot express the vector (model and full-chip RTL). Not counted as a pass.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"sd_native_cmd0","status":"PASS","result":"sigrok decode matches (model and full-chip RTL).","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"ssi_absolute_encoder","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model and full-chip RTL). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"tdm_pcm_short_frame","status":"DECODER_LIMIT","result":"Decoder cannot express the vector (model and full-chip RTL). Not counted as a pass.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"ti_ssi_frame","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model and full-chip RTL). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"ws2801_led_frame","status":"PASS","result":"sigrok decode matches (model and full-chip RTL).","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"ack_nack_window","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"original protocol"},{"tier":"campaign","name":"block_parity_grid","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"original protocol"},{"tier":"campaign","name":"credit_pulse","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"original protocol"},{"tier":"campaign","name":"gray_telemetry","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"original protocol"},{"tier":"campaign","name":"halfduplex_turnaround","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"original protocol"},{"tier":"campaign","name":"phase_lock_preamble","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"original protocol"},{"tier":"campaign","name":"ppm_quaternary","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"original protocol"},{"tier":"campaign","name":"quad_nibble_bus","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"original protocol"},{"tier":"campaign","name":"quadrature_phase","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"original protocol"},{"tier":"campaign","name":"stretched_shift","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"original protocol"},{"tier":"campaign","name":"tally_delimited","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"original protocol"},{"tier":"campaign","name":"token_ring_slot","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"original protocol"},{"tier":"campaign","name":"triad_route","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"original protocol"},{"tier":"campaign","name":"weave_strobe","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"original protocol"},{"tier":"campaign","name":"width_code_ir","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"original protocol"},{"tier":"campaign","name":"dali_forward","status":"PASS","result":"sigrok decode matches (model and full-chip RTL). Passed after a test-vector fix; only this family was re-run.","source":"data/raw/sigrok_20261207_fix4/manifest.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"dmx512_slot","status":"PASS","result":"sigrok decode matches (model and full-chip RTL).","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"dshot300","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"irda_sir","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"lin_header","status":"PASS","result":"sigrok decode matches (model and full-chip RTL).","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"mdio_c22","status":"PASS","result":"sigrok decode matches (model and full-chip RTL).","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"midi_program","status":"PASS","result":"sigrok decode matches (model and full-chip RTL). Passed after a test-vector fix; only this family was re-run.","source":"data/raw/sigrok_20261207_fix4/manifest.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"nec_repeat","status":"PASS","result":"sigrok decode matches (model and full-chip RTL).","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"rc5_manchester","status":"PASS","result":"sigrok decode matches (model and full-chip RTL).","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"sent_fast","status":"NO_SIGROK_DECODER","result":"No libsigrokdecode decoder (model VCD only in this sigrok run). No external-oracle claim.","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"sony_sirc","status":"PASS","result":"sigrok decode matches (model and full-chip RTL).","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"campaign","name":"ws2812_pixel","status":"PASS","result":"sigrok decode matches (model and full-chip RTL).","source":"data/processed/sigrok_20261207/summary.json","rev":"1b9257d + test work, 2026-12-07","kind":"protocol"},{"tier":"v4-qual","name":"v4 extracted STA at 16.667 ns","status":"PASS","result":"Setup slack +6.467 / +1.463 / +5.753 ns (fast / slow / typ); hold met. Build v4feature45. The separate template-CI run differs: see Pending.","source":"wiki/EVIDENCE.md","rev":"v4","kind":"physical/formal"},{"tier":"v4-qual","name":"v4 routed DRC, LVS, antenna, precheck","status":"PASS","result":"Zero reported violations; Tiny Tapeout precheck and gate smoke passed.","source":"wiki/EVIDENCE.md","rev":"v4","kind":"physical/formal"},{"tier":"v4-qual","name":"v4 routed gate and SDF simulation","status":"PASS","result":"214 selected cases passed. SDF omits SRAM and interconnect delays.","source":"wiki/EVIDENCE.md","rev":"v4","kind":"physical/formal"},{"tier":"v4-qual","name":"Lean proof of the v4 configuration write port","status":"PASS","result":"Arbiter, write stage, host strobe and address decode, RTL b7b4068 (Yosys adapter trusted).","source":"wiki/EVIDENCE.md","rev":"v4","kind":"physical/formal"},{"tier":"v5-rtl","name":"xinit flop inventory & 24 power-up simulations","status":"PASS","result":"25 passed (275.51 s): 188 reset + 11 no-reset storage cells all classified, 3,047 storage paths, 0 fallback paths; mutate_v3.py 11/11 KILLED (443 s).","source":"wiki/EVIDENCE.md","rev":"b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08","kind":"structural/rtl"},{"tier":"pending","name":"v5 GDS hardening, DRC, LVS, precheck","status":"PENDING","result":"Not run. The SRAM power-corridor fix is checked locally only.","source":"data/processed/v5_gds_prep_20261207/report.md","rev":"v5","kind":"gap"},{"tier":"pending","name":"v5 post-route timing at 60 MHz","status":"PENDING","result":"Unverified. The template-CI v4 baseline (run 47935691546) had -2.016 ns slow-corner setup and stopped at IRDropReport; whether v5's replicated freeze flops close it is unknown.","source":"data/processed/v5_gds_prep_20261207/report.md","rev":"v5","kind":"gap"},{"tier":"pending","name":"v5 gate-level and SDF simulation","status":"PENDING","result":"No evidence.","source":"wiki/SPEC_V2.md","rev":"v5","kind":"gap"},{"tier":"pending","name":"v5 synthesis sign-off","status":"PENDING","result":"Local Yosys replica of the final RTL only (2,462 latch cells, 11 replicated freeze flops, 359,574 um2, about +8% area vs v4 replica). Not a CI or routed result.","source":"data/processed/v5_gds_prep_20261207/report.md","rev":"v5","kind":"gap"},{"tier":"pending","name":"Hardcaml compile, Cyclesim and emitted-Verilog equivalence","status":"PENDING","result":"Linux CI not yet run. Local checks use a hand-transcribed proxy.","source":"wiki/EVIDENCE.md","rev":"v5","kind":"gap"},{"tier":"pending","name":"v4 regressions on the final v5 RTL","status":"PENDING","result":"OpenOCD, Score suites, auto-learner and tri-protocol hub were last run before the Prototype B split.","source":"wiki/EVIDENCE.md","rev":"v5","kind":"gap"},{"tier":"pending","name":"v5 formal proofs (Lean / ASIClib)","status":"PENDING","result":"No v5 proof evidence. Existing proofs and the ASIClib benchmark are on v4 or earlier.","source":"wiki/EVIDENCE.md","rev":"v5","kind":"gap"},{"tier":"pending","name":"NEC IR at nominal 562.5 us timing on RTL","status":"PENDING","result":"Not run (model and sigrok evidence only).","source":"data/processed/v5_demos_20261207/report.md","rev":"v5","kind":"gap"},{"tier":"pending","name":"Silicon, FPGA or RP2350 board measurement","status":"PENDING","result":"None exists for any row on this page.","source":"wiki/EVIDENCE.md","rev":"v5","kind":"gap"}]}
+</script>
+
+<script>
+"use strict";
+(function () {
+const D = JSON.parse(document.getElementById("studio-data").textContent);
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const hex2 = v => v.toString(16).padStart(2, "0");
+const hex4 = v => "0x" + v.toString(16).toUpperCase().padStart(4, "0");
+const bitsOf = s => (s.match(/[01]/g) || []).map(Number);
+const tableOf = h => h.match(/../g).map(x => parseInt(x, 16));
+const num = n => n.toLocaleString("en-US");
+
+if (!D.lct) {
+  document.querySelector("main").innerHTML = "<p>No data embedded. Run <code>python code/host2/export_studio_data.py</code>.</p>";
+  return;
+}
+
+/* ============================================================ theme and tabs */
+$("themeBtn").onclick = () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme = dark ? "light" : "dark";
+  try { localStorage.setItem("studio-theme", root.dataset.theme); } catch (e) {}
+};
+try { const t = localStorage.getItem("studio-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+
+function showTab(name) {
+  if (!["sim", "waves", "evidence"].includes(name)) name = "sim";
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+  ["sim", "waves", "evidence"].forEach(id => { $(id).hidden = id !== name; });
+  if (name === "waves") drawWave();
+  if (name !== "sim") stopPlay();
+}
+document.querySelectorAll("nav button").forEach(b => b.onclick = () => {
+  showTab(b.dataset.tab);
+  try { history.replaceState(null, "", "#" + b.dataset.tab); } catch (e) {}
+});
+
+/* ============================================================ LCT engine (SPEC_V2 14.4, 14.5) */
+function decodeEntry(e) {
+  return {next: e & 7, out0: e >> 3 & 1, out1: e >> 4 & 1, hold: e >> 5 & 1, qop: e >> 6 & 3, raw: e >> 6 & 1, err: e >> 7 & 1};
+}
+function newRun(table, mode, q0, stim) {
+  return {table, mode, q0, stim: stim.slice(), pos: 0, st: 0, q: q0, started: false, done: false, lcterr: 0, beats: []};
+}
+function stepRun(R) {
+  if (R.done) return null;
+  const rx = R.mode >> 1, diff = R.mode & 1;
+  let beat;
+  if (rx) {
+    if (R.pos >= R.stim.length) { R.done = true; return null; }
+    const r = R.stim[R.pos], st = R.st, q = R.q, d = diff ? +(r === q) : r, idx = st * 2 + d;
+    const e = R.table[idx], f = decodeEntry(e);
+    R.pos++; R.st = f.next; R.q = r;
+    if (f.err) R.lcterr = 1;
+    const we = f.hold ? 0 : 1;
+    beat = {in: r, st, q, d, idx, e, next: f.next, qn: r, we, bit: we ? (f.raw ? r : f.out0) : 0, err: f.err, hold: f.hold};
+  } else {
+    const end = R.pos >= R.stim.length, tx = end ? 0 : R.stim[R.pos];
+    if (!R.started) {                       /* RUN rises: state 0, q = STAGED[0] */
+      R.started = true; R.st = 0; R.q = R.q0;
+      if (end) { R.done = true; return null; }
+    }
+    const st = R.st, q = R.q, d = diff ? +(tx === q) : tx, idx = st * 2 + d;
+    const e = R.table[idx], f = decodeEntry(e);
+    if (end && !f.hold) { R.done = true; return null; }   /* only a hold entry acts after S.END */
+    const qn = [f.out0, q ^ f.out0, tx, q ^ 1][f.qop];
+    const adv = !f.hold && !end ? 1 : 0;
+    R.st = f.next; R.q = qn; R.pos += adv;
+    beat = {in: end ? null : tx, st, q, d, idx, e, next: f.next, qn, sym: f.out1 << 1 | qn, out1: f.out1, hold: f.hold, adv, err: 0};
+  }
+  R.beats.push(beat);
+  return beat;
+}
+function packBeat(mode, R, b) {
+  return mode >> 1 ? (R.st | R.q << 3 | b.we << 4 | b.bit << 5 | b.err << 6)
+                   : (b.sym | R.st << 2 | R.q << 5 | b.adv << 6);
+}
+function selfTest() {
+  let ok = 0, beats = 0;
+  for (const g of D.lct.golden) {
+    const R = newRun(tableOf(g.table), g.mode, g.q0, bitsOf(g.stim));
+    const cap = g.id.startsWith("random") ? (g.mode >> 1 ? 48 : 96) : 4 * g.stim.length;
+    let out = "";
+    while (out.length / 2 < cap) { const b = stepRun(R); if (!b) break; out += hex2(packBeat(g.mode, R, b)); }
+    beats += out.length / 2;
+    if (out === g.trace) ok++;
+  }
+  return {ok, total: D.lct.golden.length, beats};
+}
+/* shortest input sequence from (st, q) that reaches an RX entry with the err bit */
+function pathToError(table, mode, st, q) {
+  const queue = [{st, q, path: []}], seen = new Set([st * 2 + q]);
+  while (queue.length) {
+    const n = queue.shift();
+    for (const r of [0, 1]) {
+      const d = mode & 1 ? +(r === n.q) : r, e = table[n.st * 2 + d], path = n.path.concat(r);
+      if (e & 0x80) return path;
+      const key = (e & 7) * 2 + r;
+      if (!seen.has(key)) { seen.add(key); queue.push({st: e & 7, q: r, path}); }
+    }
+  }
+  return null;
+}
+
+/* ============================================================ simulator UI */
+const presets = Object.fromEntries(D.lct.presets.map(p => [p.key, p]));
+const S = {p: null, table: [], mode: 0, q0: 0, stim: [], run: null, timer: null};
+
+D.lct.presets.forEach(p => $("preset").add(new Option(`LCT${p.lct} · ${p.key} · ${p.title}`, p.key)));
+
+function loadPreset(key) {
+  stopPlay();
+  S.p = presets[key];
+  $("preset").value = key;
+  S.table = tableOf(S.p.table); S.mode = S.p.mode; S.q0 = S.p.q0; S.stim = bitsOf(S.p.stim);
+  $("stim").value = S.p.stim.replace(/(.{8})(?=.)/g, "$1 ");
+  $("lctMode").value = S.mode; $("q0").value = S.q0;
+  buildMatrix();
+  resetRun();
+}
+function resetRun() {
+  stopPlay();
+  S.run = newRun(S.table, S.mode, S.q0, S.stim);
+  $("faultMsg").hidden = true;
+  refresh();
+}
+function v5Byte() {
+  const p = S.p, ser = S.mode >> 1 ? 2 : 1, strSel = p.v5 >> 4 & 1;
+  return p.mod2_sel | ser << 2 | strSel << 4 | 1 << 5 | S.mode << 6;
+}
+const isModified = () => S.mode !== S.p.mode || S.table.map(hex2).join("") !== S.p.table;
+
+function reachable() {
+  const seen = new Set([0]), todo = [0];
+  while (todo.length) {
+    const s = todo.pop();
+    for (const d of [0, 1]) { const t = S.table[s * 2 + d] & 7; if (!seen.has(t)) { seen.add(t); todo.push(t); } }
+  }
+  return seen;
+}
+
+function buildMatrix() {
+  const rx = S.mode >> 1;
+  const fields = rx ? ["next", "out0", "hold", "push_raw", "err", "byte"] : ["next", "out0", "out1", "hold", "q_op", "byte"];
+  let h = `<thead><tr><th rowspan="2">state</th><th class="split" colspan="${fields.length}">d = 0</th><th class="split" colspan="${fields.length}">d = 1</th></tr><tr>`;
+  for (let d = 0; d < 2; d++) h += fields.map((f, i) => `<th class="${i ? "" : "split"}">${f}</th>`).join("");
+  h += "</tr></thead><tbody>";
+  for (let st = 0; st < 8; st++) {
+    h += `<tr data-st="${st}"><th>${st}</th>`;
+    for (let d = 0; d < 2; d++) {
+      const i = st * 2 + d, at = `data-i="${i}"`, lab = f => `aria-label="state ${st} d ${d} ${f}"`;
+      const check = (bit, name) => `<td ${at}><input type="checkbox" ${at} data-bit="${bit}" ${lab(name)}></td>`;
+      h += `<td class="split" ${at}><select ${at} data-f="next" ${lab("next state")}>${[0,1,2,3,4,5,6,7].map(n => `<option>${n}</option>`).join("")}</select></td>`;
+      h += check(3, "out0");
+      if (rx) h += check(5, "hold") + check(6, "push raw") + check(7, "err");
+      else h += check(4, "out1") + check(5, "hold") +
+        `<td ${at}><select ${at} data-f="qop" ${lab("q_op")} title="0: q := out0 · 1: q ^= out0 · 2: q := tx_bit · 3: q := ~q">${["q:=out0","q^=out0","q:=tx","q:=~q"].map((n, v) => `<option value="${v}">${n}</option>`).join("")}</select></td>`;
+      h += `<td ${at}><input class="hex" ${at} data-f="byte" maxlength="2" ${lab("entry byte in hex")}></td>`;
+    }
+    h += "</tr>";
+  }
+  $("matrix").innerHTML = h + "</tbody>";
+  $("matrixHelp").textContent = rx
+    ? "RX: each sample picks the entry; unless hold, it pushes push_raw ? rx : out0 into the stream; err sets LCTERR. q becomes the received bit."
+    : "TX: each beat commits symbol {out1, q}. q_op: 0 q:=out0, 1 q^=out0, 2 q:=tx_bit, 3 q:=~q. hold = do not consume the stream bit (stuff bit, second half). TX entries cannot raise LCTERR.";
+  syncMatrix();
+}
+function syncMatrix() {
+  const orig = tableOf(S.p.table);
+  $("matrix").querySelectorAll("[data-i]").forEach(el => {
+    const i = +el.dataset.i, e = S.table[i];
+    if (el.tagName === "TD") { el.classList.toggle("changed", e !== orig[i]); return; }
+    if (el.type === "checkbox") el.checked = !!(e >> +el.dataset.bit & 1);
+    else if (el.dataset.f === "next") el.value = e & 7;
+    else if (el.dataset.f === "qop") el.value = e >> 6;
+    else el.value = hex2(e);
+  });
+  const reach = reachable();
+  $("matrix").querySelectorAll("tbody tr").forEach(tr => tr.classList.toggle("unreach", !reach.has(+tr.dataset.st)));
+  $("hexAll").value = S.table.map(hex2).join(" ");
+  const k = S.p.lct;
+  $("hostWrite").textContent = `host write: LCT${k} @ ${hex4(D.lct.addr[k])} ← 16 bytes · LINE${k}.V5 @ ${hex4(D.lct.v5_addr[k])} = 0x${hex2(v5Byte()).toUpperCase()}`;
+  $("presetDesc").innerHTML = `${esc(S.p.desc)} <span class="small">Loaded by RTL scenario <code>${esc(S.p.scenario)}</code> on line ${k} (MOD ${S.p.mod}${S.p.mod2_sel ? ", MOD2 " + S.p.mod2 : ""}).</span> ` +
+    (isModified() ? '<span class="chip warn">edited: differs from the preset</span>' : '<span class="chip good">bit-for-bit v5_tables.py</span>');
+}
+function setEntry(i, e) {
+  S.table[i] = e & 255;
+  syncMatrix();
+  resetRun();
+}
+$("matrix").addEventListener("change", ev => {
+  const el = ev.target, i = +el.dataset.i;
+  let e = S.table[i];
+  if (el.type === "checkbox") { const m = 1 << +el.dataset.bit; e = el.checked ? e | m : e & ~m; }
+  else if (el.dataset.f === "next") e = (e & ~7) | +el.value;
+  else if (el.dataset.f === "qop") e = (e & 63) | +el.value << 6;
+  else if (/^[0-9a-f]{1,2}$/i.test(el.value)) e = parseInt(el.value, 16);
+  setEntry(i, e);
+});
+$("hexAll").addEventListener("change", () => {
+  const h = $("hexAll").value.replace(/0x|[\s,]/gi, "");
+  if (/^[0-9a-f]{32}$/i.test(h)) { S.table = tableOf(h); }
+  syncMatrix(); resetRun();
+});
+
+function refresh() {
+  const R = S.run, rx = R.mode >> 1, last = R.beats[R.beats.length - 1];
+  $("matrix").querySelectorAll("td.hit").forEach(td => td.classList.remove("hit", "err"));
+  if (last) $("matrix").querySelectorAll(`td[data-i="${last.idx}"]`).forEach(td => {
+    td.classList.add("hit"); if (last.err) td.classList.add("err");
+  });
+  $("stimLabel").textContent = rx ? "Sampled line bits (RX input symbol bit 0), first sample first." : "Stream bits in the order the line consumes them" + (S.p.msb ? " (MSB first)." : " (LSB first).");
+  const k = S.p.lct;
+  $("status").innerHTML =
+    `<span class="chip">state <b>${R.st}</b></span><span class="chip">q <b>${R.q}</b></span>` +
+    `<span class="chip">${rx ? "samples" : "beats"} <b>${R.beats.length}</b></span>` +
+    `<span class="chip">input <b>${R.pos}/${R.stim.length}</b></span>` +
+    `<span class="chip ${R.lcterr ? "bad" : "good"}" id="lctLamp">${R.lcterr ? "⚠ LCTERR set" : "✓ LCTERR clear"} · LRT${k}.STAT[1] @ ${hex4(D.lct.stat_addr[k])} reads <b>0x${hex2(R.lcterr ? D.lct.stat_lcterr : 0)}</b></span>` +
+    (R.done ? '<span class="chip">end of input</span>' : "");
+  drawTimeline();
+  drawDiagram(last);
+  drawTrace();
+  drawOutputs();
+}
+function drawOutputs() {
+  const R = S.run, rx = R.mode >> 1, p = S.p;
+  const out = rx ? R.beats.filter(b => b.we).map(b => b.bit) : R.beats.map(b => b.sym & 1);
+  let bytes = "";
+  if (rx) {
+    const hx = [];
+    for (let i = 0; i + 8 <= out.length; i += 8) {
+      const g = out.slice(i, i + 8);
+      hx.push(hex2(g.reduce((a, b, j) => a | b << (p.msb ? 7 - j : j), 0)));
+    }
+    bytes = hx.length ? `  bytes: ${hx.join(" ")}` : "";
+  }
+  let html = `${rx ? "pushed into stream" : "line bit (symbol bit 0)"} [${out.length}]: ${out.join("") || "–"}${esc(bytes)}`;
+  const pristine = !isModified() && S.q0 === p.q0 && S.stim.join("") === p.stim;
+  if (pristine && p.ref) {
+    const got = out.join(""), same = p.ref.startsWith(got);
+    const cls = !same ? "bad" : got.length === p.ref.length ? "good" : "";
+    html += `<br><span class="chip ${cls}">${same ? (got.length === p.ref.length ? "✓" : "…") : "✗"} ${got.length}/${p.ref.length} bits ${same ? "match" : "diverge from"} ${esc(p.ref_name)}</span>`;
+  } else if (pristine && p.ref_runs) {
+    const runs = [];
+    R.beats.forEach(b => {
+      const lv = b.sym & 1, dur = durOf(b);
+      if (runs.length && runs[runs.length - 1][0] === lv) runs[runs.length - 1][1] += dur; else runs.push([lv, dur]);
+    });
+    const done = R.done, n = done ? runs.length : Math.max(0, runs.length - 1);
+    const same = (!done || runs.length === p.ref_runs.length) && runs.slice(0, n).every((r, i) => p.ref_runs[i] && r[0] === p.ref_runs[i][0] && r[1] === p.ref_runs[i][1]);
+    html += `<br><span class="chip ${!same ? "bad" : done ? "good" : ""}">${same ? (done ? "✓" : "…") : "✗"} ${n}/${p.ref_runs.length} mark/space runs ${same ? "match" : "diverge from"} ${esc(p.ref_name)}</span>`;
+  }
+  $("outputs").innerHTML = html;
+}
+const MOD2_BIT = {1: 0, 2: 1, 3: 3};
+function durOf(b) {                                    /* beat length in MOD units (MOD2 selection, 14.3) */
+  const p = S.p;
+  return !(S.mode >> 1) && p.mod2_sel && (b.sym >> MOD2_BIT[p.mod2_sel] & 1) ? p.mod2 / p.mod : 1;
+}
+function drawTimeline() {
+  const R = S.run, rx = R.mode >> 1, B = R.beats, U = 22, L = 74;
+  const rows = rx ? [["rx in", "in"], ["state", "st"], ["d", "d"], ["pushed", "push"], ["LCTERR", "err"]]
+                  : [["tx bit", "in"], ["state", "st"], ["d", "d"], ["line (q)", "q"], ["out1", "o1"], ["hold", "hold"]];
+  let x = L; const xs = B.map(b => { const at = x, w = U * durOf(b); x += w; return [at, w]; });
+  const W = Math.max(x + 12, Math.min(600, $("timelineBox").clientWidth || 600)), H = rows.length * 24 + 18;
+  let s = `<svg width="${W}" height="${H}" role="img" aria-label="Beat timeline">`;
+  rows.forEach(([name, key], r) => {
+    const y = r * 24 + 4;
+    s += `<text x="4" y="${y + 14}" class="dim">${name}</text><path d="M${L} ${y + 22}H${W - 8}" stroke="var(--line)"/>`;
+    if (key === "in" && rx || key === "q" || key === "o1") {          /* digital waveform */
+      let d = "", prev = null;
+      B.forEach((b, i) => {
+        const v = key === "in" ? b.in : key === "q" ? b.sym & 1 : b.out1, [at, w] = xs[i], yy = v ? y + 3 : y + 19;
+        d += prev === null ? `M${at} ${yy}H${at + w}` : `V${yy}H${at + w}`;
+        prev = v;
+      });
+      if (d) s += `<path d="${d}" fill="none" stroke="${key === "o1" ? "var(--aqua)" : "var(--accent)"}" stroke-width="2"/>`;
+      if (key !== "o1") B.forEach((b, i) => { const [at, w] = xs[i]; s += `<text class="dim mono" x="${at + w / 2}" y="${y + 14}" text-anchor="middle">${key === "in" ? b.in : b.sym & 1}</text>`; });
+      return;
+    }
+    B.forEach((b, i) => {
+      const [at, w] = xs[i];
+      let label = "", fill = "";
+      if (key === "in") { label = b.in === null ? "end" : b.in; if (!b.adv) fill = "var(--sunk)"; }
+      else if (key === "st") label = b.st;
+      else if (key === "d") label = b.d;
+      else if (key === "hold") { if (b.hold) { label = "H"; fill = "var(--orange-soft)"; } }
+      else if (key === "push") { if (b.we) { label = b.bit; fill = "var(--accent-soft)"; } else { label = "–"; fill = "var(--orange-soft)"; } }
+      else if (key === "err") { if (b.err) { label = "ERR"; fill = "var(--bad-soft)"; } }
+      if (fill) s += `<rect x="${at + 1}" y="${y + 2}" width="${w - 2}" height="18" rx="3" fill="${fill}"/>`;
+      if (label !== "") s += `<text class="mono" x="${at + w / 2}" y="${y + 15}" text-anchor="middle">${label}</text>`;
+    });
+  });
+  if (!B.length) s += `<text x="${L + 8}" y="18" class="dim">Press Step or Play.</text>`;
+  $("timelineBox").innerHTML = s + "</svg>";
+  $("timelineBox").scrollLeft = $("timelineBox").scrollWidth;
+}
+function drawDiagram(last) {
+  const C = 210, R0 = 140, r = 19, reach = reachable();
+  const pos = [...Array(8).keys()].map(i => {
+    const a = -Math.PI / 2 + i * Math.PI / 4;
+    return {x: C + R0 * Math.cos(a), y: C + R0 * Math.sin(a), a};
+  });
+  const edges = new Map();
+  for (let st = 0; st < 8; st++) for (let d = 0; d < 2; d++) {
+    if (!reach.has(st)) continue;
+    const e = S.table[st * 2 + d], key = st + ">" + (e & 7);
+    const g = edges.get(key) || {from: st, to: e & 7, d: [], err: false, hit: false};
+    const bad = S.mode >> 1 && e & 0x80;
+    g.d.push(bad ? d + ":ERR" : d);
+    if (bad) g.err = true;
+    if (last && last.st === st && last.d === d) g.hit = true;
+    edges.set(key, g);
+  }
+  let s = `<svg viewBox="0 0 420 420" style="width:100%;height:auto" role="img" aria-label="LCT state diagram"><defs>`;
+  const colors = {base: "var(--line-2)", hit: "var(--accent)", err: "var(--bad)"};
+  for (const [k, c] of Object.entries(colors)) s += `<marker id="m-${k}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8z" fill="${c}"/></marker>`;
+  s += "</defs>";
+  const list = [...edges.values()].sort((a, b) => (a.hit - b.hit));
+  let labels = "";
+  for (const g of list) {
+    const k = g.hit ? "hit" : g.err ? "err" : "base";
+    const style = `fill="none" stroke="${colors[k]}" stroke-width="${g.hit ? 2.8 : 1.4}" ${g.err ? 'stroke-dasharray="5 3"' : ""} marker-end="url(#m-${k})"`;
+    const text = g.d.join(g.err ? " · " : ",");
+    const A = pos[g.from], B = pos[g.to];
+    let lx, ly;
+    if (g.from === g.to) {
+      const ux = Math.cos(A.a), uy = Math.sin(A.a), px = -uy, py = ux;
+      const p = (o, side) => `${A.x + ux * o + px * side} ${A.y + uy * o + py * side}`;
+      s += `<path d="M${p(15, -11)} C${p(54, -26)} ${p(54, 26)} ${p(17, 12)}" ${style}/>`;
+      lx = A.x + ux * 56; ly = A.y + uy * 56;
+    } else {
+      const dx = B.x - A.x, dy = B.y - A.y, len = Math.hypot(dx, dy), nx = -dy / len, ny = dx / len;
+      const mx = (A.x + B.x) / 2 + nx * 22, my = (A.y + B.y) / 2 + ny * 22;
+      const trim = (P, tx, ty, by) => { const l = Math.hypot(tx - P.x, ty - P.y); return [P.x + (tx - P.x) / l * by, P.y + (ty - P.y) / l * by]; };
+      const a = trim(A, mx, my, r), b = trim(B, mx, my, r + 2);
+      s += `<path d="M${a[0]} ${a[1]} Q${mx} ${my} ${b[0]} ${b[1]}" ${style}/>`;
+      lx = (a[0] + 2 * mx + b[0]) / 4; ly = (a[1] + 2 * my + b[1]) / 4;
+    }
+    labels += `<text class="mono" x="${lx}" y="${ly + 4}" text-anchor="middle" style="paint-order:stroke;stroke:var(--surface);stroke-width:4px;${g.err ? "fill:var(--bad);font-weight:700" : g.hit ? "font-weight:700" : ""}">${text}</text>`;
+  }
+  const current = S.run.started || S.run.beats.length ? S.run.st : 0;
+  pos.forEach((p, i) => {
+    const on = i === current;
+    s += `<g opacity="${reach.has(i) ? 1 : 0.3}"><circle cx="${p.x}" cy="${p.y}" r="${r}" fill="${on ? "var(--accent)" : "var(--surface)"}" stroke="${on ? "var(--accent)" : "var(--line-2)"}" stroke-width="1.6"/>` +
+      `<text x="${p.x}" y="${p.y + 5}" text-anchor="middle" style="font-size:14px;font-weight:700;${on ? "fill:#fff" : ""}">${i}</text></g>`;
+  });
+  $("diagram").innerHTML = s + labels + "</svg>";
+}
+function drawTrace() {
+  const R = S.run, rx = R.mode >> 1;
+  const head = rx ? ["#", "rx", "q", "d", "state", "entry", "next", "stream push", "LCTERR"]
+                  : ["#", "tx bit", "q", "d", "state", "entry", "next", "symbol {out1,q}", "stream"];
+  let h = "<thead><tr>" + head.map(x => `<th>${x}</th>`).join("") + "</tr></thead><tbody>";
+  const from = Math.max(0, R.beats.length - 150);
+  for (let i = from; i < R.beats.length; i++) {
+    const b = R.beats[i];
+    const tail = rx ? [b.we ? b.bit : "– (dropped)", b.err ? "⚠ set" : ""]
+                    : [`${b.out1}${b.qn}`, b.adv ? "consume" : b.in === null ? "trailing beat" : "hold"];
+    h += `<tr class="mono ${b.err ? "err" : ""}">` + [i, b.in === null ? "end" : b.in, b.q, b.d, b.st, "0x" + hex2(b.e), b.next, ...tail].map(x => `<td>${x}</td>`).join("") + "</tr>";
+  }
+  $("trace").innerHTML = h + "</tbody>";
+  $("traceBox").scrollTop = $("traceBox").scrollHeight;
+}
+function stopPlay() {
+  if (S.timer) clearInterval(S.timer);
+  S.timer = null;
+  $("play").textContent = "Play";
+}
+function startPlay() {
+  if (S.run.done) resetRun();
+  $("play").textContent = "Pause";
+  S.timer = setInterval(() => { const b = stepRun(S.run); refresh(); if (!b || S.run.done) stopPlay(); }, +$("speed").value);
+}
+function inject() {
+  stopPlay();
+  let note = "";
+  if (!(S.mode >> 1)) {
+    const map = {usb_tx: "usb_rx", usb_tx_nostuff: "usb_rx", can_tx: "can_rx", hdlc_tx: "hdlc_rx"};
+    const to = map[S.p.key] || "usb_rx";
+    note = `LCTERR is a receive fault (TX uses bit 7 for q_op), so the preset was switched to ${to}. `;
+    loadPreset(to);
+  }
+  if (S.run.done) resetRun();
+  while (S.run.beats.length < 10 && stepRun(S.run)) {}
+  const R = S.run, path = pathToError(R.table, R.mode, R.st, R.q);
+  const msg = $("faultMsg");
+  msg.hidden = false;
+  if (!path) { msg.textContent = note + "No entry with the err bit is reachable from the current state in this table, so no input can raise LCTERR."; refresh(); return; }
+  const at = R.pos;
+  R.stim.splice(at, 0, ...path);
+  R.done = false;
+  S.stim = R.stim.slice();
+  $("stim").value = S.stim.join("").replace(/(.{8})(?=.)/g, "$1 ");
+  for (let i = 0; i < path.length; i++) stepRun(R);
+  const b = R.beats[R.beats.length - 1];
+  msg.textContent = `${note}Injected line bits ${path.join("")} at sample ${at}. Entry {state ${b.st}, d ${b.d}} = 0x${hex2(b.e)} has the err bit, so LRT${S.p.lct}.STAT[1] (LCTERR) is set. It is sticky until written with 1, and is not part of CTRL.ERRSUM or the IRQ.`;
+  refresh();
+}
+
+$("preset").onchange = () => loadPreset($("preset").value);
+$("restore").onclick = () => loadPreset(S.p.key);
+$("lctMode").onchange = () => { S.mode = +$("lctMode").value; buildMatrix(); resetRun(); };
+$("q0").onchange = () => { S.q0 = +$("q0").value; resetRun(); };
+$("stim").onchange = () => { S.stim = bitsOf($("stim").value); resetRun(); };
+$("reset").onclick = () => { S.stim = bitsOf($("stim").value); resetRun(); };
+$("step").onclick = () => { stopPlay(); stepRun(S.run); refresh(); };
+$("play").onclick = () => { if (S.timer) stopPlay(); else startPlay(); };
+$("speed").onchange = () => { if (S.timer) { stopPlay(); startPlay(); } };
+$("runAll").onclick = () => { stopPlay(); let n = 0; while (n++ < 2000 && stepRun(S.run)) {} refresh(); };
+$("inject").onclick = inject;
+$("w1c").onclick = () => { S.run.lcterr = 0; $("faultMsg").hidden = true; refresh(); };
+
+/* ============================================================ waveform viewer */
+const waves = Object.fromEntries(D.waves.map(w => [w.key, w]));
+const V = {w: null, a: 0, b: 1, cursor: null, hidden: new Set(), geom: null, drag: null};
+const GUT = 96, PAD = 8, MIN_SPAN = 20;
+
+function frameSpan(w) {
+  const items = w.lanes.flatMap(l => l.items);
+  const a = Math.min(...items.map(i => i[0])), b = Math.max(...items.map(i => i[1])), m = Math.round((b - a) * 0.06) + 4;
+  return [a - m, b + m];
+}
+function setView(a, b) {
+  const n = V.w.samples, span = Math.min(n, Math.max(MIN_SPAN, b - a));
+  a = Math.max(0, Math.min(n - span, a - (span - (b - a)) / 2));
+  V.a = a; V.b = a + span;
+  drawWave();
+}
+function zoom(factor, at) {
+  if (at === undefined) at = (V.a + V.b) / 2;
+  setView(at - (at - V.a) * factor, at + (V.b - at) * factor);
+}
+const pan = frac => { const d = (V.b - V.a) * frac; setView(V.a + d, V.b + d); };
+
+function loadWave(key) {
+  V.w = waves[key]; V.cursor = null; V.hidden = new Set();
+  [V.a, V.b] = frameSpan(V.w);
+  const w = V.w;
+  $("waveSelect").querySelectorAll("button").forEach(b => { b.classList.toggle("primary", b.dataset.k === key); b.setAttribute("aria-pressed", String(b.dataset.k === key)); });
+  $("waveSource").innerHTML = `<span class="chip good">Captured full-chip Icarus RTL + sigrok-cli</span> <code>${esc(w.scenario)}</code>: ${num(w.rtl_cycles)} RTL cycles in lockstep with the cycle model, ${w.mismatches} pin mismatches. VCD window = chip cycles ${num(w.lo)}–${num(w.hi)}.` +
+    (w.scale > 1 ? ` <span class="chip warn">run ${w.scale}× faster than nominal NEC; VCD time is stretched ×${w.scale} for the decoder</span>` : "");
+  const items = w.signals.map(s => ["s:" + s.name, `${s.name} (${s.pin})`]).concat(w.lanes.map(l => ["l:" + l.key, l.label]));
+  $("toggles").innerHTML = items.map(([k, label]) => `<label><input type="checkbox" data-k="${k}" checked> ${esc(label)}</label>`).join("");
+  const fields = w.lanes.filter(l => ["packet", "fields", "device"].includes(l.key)).flatMap(l => l.items).sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+  $("fieldList").innerHTML = fields.map(i => `<button type="button" class="mono small" data-a="${i[0]}" data-b="${i[1]}">${esc(i[3])}</button>`).join("");
+  $("provenance").innerHTML = `<table><tbody>
+    <tr><th>VCD</th><td><code>${esc(w.vcd)}</code><br><span class="src">SHA-256 ${w.vcd_sha256}</span></td></tr>
+    <tr><th>VCD origin</th><td>Pad-level VCD written by <code>write_vcd</code> from the Icarus RTL output trace (not Icarus $dumpvars).</td></tr>
+    <tr><th>Decode log</th><td><code>${esc(w.log)}</code> (exit ${w.exit})</td></tr>
+    <tr><th>Run summary</th><td><code>${esc(w.summary_path)}</code> · SPI boot ${esc(w.spi_sck)} · ${esc(w.sram)}</td></tr>
+    <tr><th>Tools</th><td>${esc(D.meta.icarus)} · ${esc(D.meta.sigrok)} · ${esc(D.meta.run)} on ${esc(D.meta.head)} + ${esc(D.meta.tree)}</td></tr>
+    <tr><th>Limits</th><td>RTL simulation only: no gate-level, timing or hardware evidence. One sample per clock cycle, so no analog or sub-cycle behaviour.</td></tr></tbody></table>`;
+  $("rawLog").textContent = "$ " + w.argv.map(a => /[ ;()]/.test(a) ? `"${a}"` : a).join(" ") + "\n" + (w.stderr ? "\n[stderr]\n" + w.stderr + "\n" : "") + "\n[stdout]\n" + w.stdout;
+  drawWave();
+}
+function levelAt(sig, t) {                       /* edges are sorted; the value changes at the edge sample */
+  let lo = 0, hi = sig.edges.length;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (sig.edges[m] <= t) lo = m + 1; else hi = m; }
+  return sig.init ^ (lo & 1);
+}
+function shortText(cls, t) {
+  if (cls === "bit") return t.replace("bit: ", "");
+  if (cls === "stuffbit" || cls === "stuff-bit") return "S";
+  const m = {"sync-ok": () => "SYNC", pid: () => t.replace("PID: ", ""), data: () => t.split(": ")[1], "crc16-ok": () => "CRC " + t.split(": ")[1],
+    id: () => "ID " + (t.match(/\((.*)\)/) || [0, ""])[1], dlc: () => "DLC " + t.split(": ")[1], "crc-sequence": () => "CRC " + t.split(": ")[1],
+    sof: () => "SOF", eof: () => "EOF", rtr: () => "RTR", ide: () => "IDE", "reserved-bit": () => "r0", "crc-delimiter": () => "del",
+    "ack-slot": () => "NACK", "ack-delimiter": () => "del", addr: () => t.split(": ")[1], "addr-inv": () => t.split(": ")[1],
+    cmd: () => t.split(": ")[1], "cmd-inv": () => t.split(": ")[1], "leader-code": () => "Leader", "stop-bit": () => "Stop",
+    "agc-pulse": () => "AGC", longpause: () => "pause", "sym-k": () => "K", "sym-j": () => "J", "sym-se0": () => "SE0"};
+  return m[cls] ? m[cls]() : t;
+}
+function fmtTime(ps) {
+  return ps >= 1e9 ? (ps / 1e9).toFixed(3) + " ms" : (ps / 1e6).toFixed(3) + " µs";
+}
+function drawWave() {
+  if (!V.w || $("waves").hidden) return;
+  const w = V.w, W = Math.max(320, $("wavePlot").clientWidth), span = V.b - V.a;
+  const X = t => GUT + (t - V.a) / span * (W - GUT - PAD);
+  const clampX = x => Math.max(GUT, Math.min(W - PAD, x));
+  V.geom = {W, X, at: px => V.a + (px - GUT) / (W - GUT - PAD) * span};
+  const sigs = w.signals.filter(s => !V.hidden.has("s:" + s.name));
+  const lanes = w.lanes.filter(l => !V.hidden.has("l:" + l.key));
+  const H = 24 + sigs.length * 40 + lanes.length * 24 + 6;
+  let s = `<svg width="${W}" height="${H}">`;
+  /* axis: ticks in chip time from the window start (protocol time when the capture is stretched) */
+  const ps = w.step_ps, spanPs = span * ps, raw = spanPs / Math.max(2, Math.floor((W - GUT) / 110));
+  const mag = Math.pow(10, Math.floor(Math.log10(raw))), tick = [1, 2, 5, 10].map(k => k * mag).find(v => v >= raw);
+  const unit = spanPs >= 2e9 ? [1e9, "ms"] : [1e6, "µs"];
+  for (let t = Math.ceil(V.a * ps / tick) * tick; t <= V.b * ps; t += tick) {
+    const x = X(t / ps);
+    s += `<path d="M${x} 18V${H}" stroke="var(--line)"/><text class="dim" x="${x}" y="13" text-anchor="middle">${+(t / unit[0]).toFixed(4)} ${unit[1]}</text>`;
+  }
+  let y = 24;
+  for (const sig of sigs) {
+    const hi = y + 6, lo = y + 30;
+    let level = levelAt(sig, V.a), d = `M${GUT} ${level ? hi : lo}`;
+    for (const e of sig.edges) {
+      if (e <= V.a) continue;
+      if (e > V.b) break;
+      level ^= 1;
+      d += `H${X(e).toFixed(2)}V${level ? hi : lo}`;
+    }
+    d += `H${W - PAD}`;
+    s += `<text x="4" y="${y + 17}" style="font-weight:700">${esc(sig.name)}</text><text class="dim" x="4" y="${y + 30}">${sig.pin}</text>` +
+      `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>`;
+    y += 40;
+  }
+  for (const lane of lanes) {
+    s += `<text class="dim" x="4" y="${y + 15}">${esc(lane.label)}</text>`;
+    for (const [a, b, cls, text] of lane.items) {
+      if (b < V.a || a > V.b) continue;
+      const x0 = clampX(X(a)), x1 = clampX(X(Math.max(b, a + 1))), wd = Math.max(1.5, x1 - x0);
+      const stuff = cls === "stuffbit" || cls === "stuff-bit";
+      const marker = lane.key === "symbols" || lane.key === "markers" || lane.key === "timing";
+      const fill = stuff ? "var(--orange-soft)" : marker ? "var(--aqua-soft)" : "var(--accent-soft)";
+      const stroke = stuff ? "var(--orange)" : marker ? "var(--aqua)" : "var(--accent)";
+      s += `<rect x="${x0 + 0.5}" y="${y + 2}" width="${Math.max(1, wd - 1)}" height="19" rx="3" fill="${fill}" stroke="${stroke}" stroke-width="${stuff ? 1.5 : 0.8}"><title>${esc(text)}</title></rect>`;
+      const label = [cls === "bit" || stuff ? null : text, shortText(cls, text)].find(t => t !== null && t.length * 6.4 + 4 <= wd);
+      if (label) s += `<text x="${x0 + wd / 2}" y="${y + 15}" text-anchor="middle" style="pointer-events:none">${esc(label)}</text>`;
+    }
+    y += 24;
+  }
+  s += `<path id="cursorLine" d="" stroke="var(--text)" stroke-width="1" stroke-dasharray="3 3"/></svg>`;
+  $("wavePlot").innerHTML = s;
+  drawMini();
+  showCursor();
+}
+function drawMini() {
+  const w = V.w, W = V.geom.W, sig = w.signals[0], X = t => GUT + t / w.samples * (W - GUT - PAD);
+  let level = sig.init, d = `M${GUT} ${level ? 6 : 24}`;
+  for (const e of sig.edges) { level ^= 1; d += `H${X(e).toFixed(2)}V${level ? 6 : 24}`; }
+  d += `H${W - PAD}`;
+  $("miniMap").innerHTML = `<svg width="${W}" height="30"><text class="dim" x="4" y="19">overview</text><path d="${d}" fill="none" stroke="var(--line-2)"/>` +
+    `<rect x="${X(V.a)}" y="1" width="${Math.max(3, X(V.b) - X(V.a))}" height="28" fill="var(--accent)" fill-opacity="0.14" stroke="var(--accent)"/></svg>`;
+}
+function showCursor() {
+  const w = V.w, t = V.cursor, line = $("cursorLine");
+  if (t === null || t < V.a || t > V.b) {
+    if (line) line.setAttribute("d", "");
+    $("readout").textContent = `View: samples ${num(Math.round(V.a))}–${num(Math.round(V.b))} of ${num(w.samples)} (1 sample = 1 clock cycle). Hover for a cycle and time readout.`;
+    return;
+  }
+  const x = V.geom.X(t);
+  if (line) line.setAttribute("d", `M${x} 18V2000`);
+  const sample = Math.floor(t);
+  const values = w.signals.map(s => `${s.name}=${levelAt(s, sample)}`).join("  ");
+  const here = w.lanes.filter(l => l.key !== "markers").flatMap(l => l.items.filter(i => i[0] <= sample && sample < i[1]).map(i => i[3]));
+  let text = `sample ${num(sample)} · chip cycle ${num(w.lo + sample)} · chip time +${fmtTime(sample * D.meta.cycle_ps)} at 60 MHz`;
+  if (w.scale > 1) text += ` · stretched (protocol) time +${fmtTime(sample * w.step_ps)}`;
+  $("readout").textContent = `${text}\n${values}   ${here.join(" | ")}`;
+  $("readout").style.whiteSpace = "pre-wrap";
+}
+D.waves.forEach(w => {
+  const b = document.createElement("button");
+  b.type = "button"; b.dataset.k = w.key; b.textContent = w.title;
+  b.onclick = () => loadWave(w.key);
+  $("waveSelect").appendChild(b);
+});
+$("zoomIn").onclick = () => zoom(0.5);
+$("zoomOut").onclick = () => zoom(2);
+$("panLeft").onclick = () => pan(-0.25);
+$("panRight").onclick = () => pan(0.25);
+$("fitAll").onclick = () => setView(0, V.w.samples);
+$("fitFrame").onclick = () => setView(...frameSpan(V.w));
+$("toggles").addEventListener("change", ev => {
+  if (ev.target.checked) V.hidden.delete(ev.target.dataset.k); else V.hidden.add(ev.target.dataset.k);
+  drawWave();
+});
+$("fieldList").addEventListener("click", ev => {
+  const b = ev.target.closest("button");
+  if (!b) return;
+  const a = +b.dataset.a, e = +b.dataset.b, m = Math.max(8, (e - a) * 0.15);
+  V.cursor = (a + e) / 2;
+  setView(a - m, e + m);
+  $("wavePlot").scrollIntoView({block: "center", behavior: "smooth"});
+});
+const plot = $("wavePlot");
+const pxOf = (el, ev) => ev.clientX - el.getBoundingClientRect().left;
+plot.addEventListener("wheel", ev => {
+  ev.preventDefault();
+  if (Math.abs(ev.deltaX) > Math.abs(ev.deltaY)) pan(ev.deltaX / 600);
+  else zoom(Math.exp(ev.deltaY * 0.0015), V.geom.at(pxOf(plot, ev)));
+}, {passive: false});
+plot.addEventListener("pointerdown", ev => {
+  V.drag = {x: ev.clientX, a: V.a, b: V.b};
+  plot.setPointerCapture(ev.pointerId); plot.classList.add("drag");
+  V.cursor = V.geom.at(pxOf(plot, ev)); showCursor();
+});
+plot.addEventListener("pointermove", ev => {
+  if (V.drag) {
+    const d = (V.drag.x - ev.clientX) / (V.geom.W - GUT - PAD) * (V.drag.b - V.drag.a);
+    setView(V.drag.a + d, V.drag.b + d);
+  }
+  V.cursor = V.geom.at(pxOf(plot, ev));
+  showCursor();
+});
+const endDrag = () => { V.drag = null; plot.classList.remove("drag"); };
+plot.addEventListener("pointerup", endDrag);
+plot.addEventListener("pointercancel", endDrag);
+plot.addEventListener("keydown", ev => {
+  const act = {ArrowLeft: () => pan(-0.1), ArrowRight: () => pan(0.1), "+": () => zoom(0.6), "=": () => zoom(0.6), "-": () => zoom(1.6), "0": () => setView(0, V.w.samples)}[ev.key];
+  if (act) { ev.preventDefault(); act(); }
+});
+const mini = $("miniMap");
+const miniJump = ev => {
+  const t = (pxOf(mini, ev) - GUT) / (V.geom.W - GUT - PAD) * V.w.samples, half = (V.b - V.a) / 2;
+  setView(t - half, t + half);
+};
+mini.addEventListener("pointerdown", ev => { mini.setPointerCapture(ev.pointerId); miniJump(ev); });
+mini.addEventListener("pointermove", ev => { if (ev.buttons) miniJump(ev); });
+let resizeTimer = null;
+addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(drawWave, 100); });
+
+/* ============================================================ architecture and evidence */
+(function archLines() {
+  let s = "";
+  for (let l = 0; l < 4; l++) {
+    const y = 30 + l * 98, lct = l < 2;
+    s += `<rect class="n" x="190" y="${y}" width="230" height="88" rx="8"/>` +
+      `<text class="h" x="200" y="${y + 20}">LINE ${l}</text><text x="200" y="${y + 38}">beat generator (MOD / MOD2), taps</text>` +
+      `<text x="200" y="${y + 55}">sample + input LUT → symbol</text>` +
+      (lct ? `<rect x="200" y="${y + 63}" width="210" height="19" rx="4" fill="var(--accent)"/><text x="305" y="${y + 77}" text-anchor="middle" style="fill:#fff;font-weight:700">LCT${l}: 8 states × 2 inputs, 16 bytes</text>`
+           : `<text class="dim" x="200" y="${y + 76}">no line-coding table</text>`);
+  }
+  $("archLines").innerHTML = s;
+})();
+$("archLatch").textContent = `${num(D.arch.latch_bits)} logical configuration bits (SPEC) · ${num(D.arch.latch_cells)} latch cells in a local Yosys synthesis replica (not CI, not placed)`;
+
+const T = D.totals;
+$("tiles").innerHTML = [
+  [`${T.scenarios}/${T.scenarios}`, "v5 full-chip RTL scenarios pass in Icarus lockstep"],
+  [num(T.cycles), "RTL cycles compared on all output pins, 0 mismatches"],
+  ["3", "v5 protocols decoded from RTL pins by sigrok-cli"],
+  [`${T.campaign.PASS}/50`, "campaign families with a sigrok pass (v4 RTL, not re-run on v5)"],
+  [num(D.arch.latch_bits), "configuration latch bits (v4: 2,112)"],
+  ["none", "v5 gate-level, post-route timing or silicon results yet"],
+].map(([v, l]) => `<div class="tile"><strong>${v}</strong><span>${l}</span></div>`).join("");
+
+const tierName = Object.fromEntries(D.tiers.map(t => [t[0], t[1]]));
+D.tiers.forEach(t => $("tierSel").add(new Option(t[1], t[0])));
+[...new Set(D.evidence.map(r => r.status))].forEach(s => $("statusSel").add(new Option(s, s)));
+const statusClass = {PASS: "good", PENDING: "warn", DECODER_LIMIT: "warn", NO_SIGROK_DECODER: ""};
+const statusIcon = {PASS: "✓ ", PENDING: "… ", DECODER_LIMIT: "! ", NO_SIGROK_DECODER: "– "};
+function drawEvidence() {
+  const q = $("search").value.trim().toLowerCase(), tier = $("tierSel").value, status = $("statusSel").value;
+  const rows = D.evidence.filter(r => (!tier || r.tier === tier) && (!status || r.status === status) &&
+    (!q || [r.name, r.result, r.source, r.rev, r.kind, r.status, tierName[r.tier]].join(" ").toLowerCase().includes(q)));
+  $("evCount").textContent = `${rows.length} of ${D.evidence.length} rows`;
+  const chosen = D.tiers.find(t => t[0] === tier);
+  $("tierDesc").textContent = chosen ? chosen[2] : "Tiers are different kinds of evidence; one never stands in for another.";
+  $("evTable").innerHTML = "<thead><tr><th>Protocol / capability</th><th>Tier</th><th>Status</th><th>What was shown</th><th>Source and revision</th></tr></thead><tbody>" +
+    rows.map(r => `<tr><td>${esc(r.name)}<div class="src">${esc(r.kind)}</div></td><td>${esc(tierName[r.tier])}</td>` +
+      `<td><span class="chip ${statusClass[r.status] || ""}">${statusIcon[r.status] || ""}${esc(r.status)}</span></td><td>${esc(r.result)}</td>` +
+      `<td class="src"><code>${esc(r.source)}</code><br>${esc(r.rev)}</td></tr>`).join("") + "</tbody>";
+}
+$("search").oninput = drawEvidence;
+$("tierSel").onchange = drawEvidence;
+$("statusSel").onchange = drawEvidence;
+$("inputs").textContent = Object.entries(D.meta.inputs).map(([p, h]) => `${h}  ${p}`).join("\n");
+
+/* ============================================================ start */
+const st = selfTest();
+$("selfTest").textContent = `${st.ok === st.total ? "✓" : "✗"} JS stepper = cycle model on ${st.ok}/${st.total} golden traces (${num(st.beats)} beats)`;
+$("selfTest").className = "chip " + (st.ok === st.total ? "good" : "bad");
+loadPreset("usb_tx");
+drawEvidence();
+const [tab, arg] = location.hash.slice(1).split("/");
+loadWave(waves[arg] ? arg : "usb_fs");
+showTab(tab || "sim");
+if (tab === "sim" && presets[arg]) loadPreset(arg);
+
+window.STUDIO = {D, S, V, newRun, stepRun, selfTest, pathToError, loadPreset, loadWave, showTab, inject};
+})();
+</script>
+</body>
+</html>

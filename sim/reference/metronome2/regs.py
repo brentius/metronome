@@ -36,7 +36,7 @@ def decode(addr):
     return None
 
 
-CONFIG_BLOCKS = {"LINE", "THREAD", "LFSR", "STREAM", "OUT"}
+CONFIG_BLOCKS = {"LINE", "THREAD", "LFSR", "STREAM", "OUT", "LCT"}
 
 
 def is_config(addr):
@@ -46,7 +46,7 @@ def is_config(addr):
 
 def config_target(ch, block, i):
     return {"LINE": lambda: ch.lines[i], "THREAD": lambda: ch.threads[i], "LFSR": lambda: ch.lf_cfg[i],
-            "STREAM": lambda: ch.mem.streams[i], "OUT": lambda: ch.out[i]}[block]()
+            "STREAM": lambda: ch.mem.streams[i], "OUT": lambda: ch.out[i], "LCT": lambda: ch.lct[i]}[block]()
 
 
 def apply_config(ch, addr, v):
@@ -82,7 +82,8 @@ def read(ch, addr):
     elif b == "LRT":
         ln = ch.lines[i]
         v = {"PHASE": ln.PH, "CTL": ln.RUN | ln.ARM << 1 | ln.REN << 2 | ln.SP << 3 | ln.FIRED << 4 | ln.HELD << 7,
-             "SYM": ln.STAGED | ln.COMMITTED << 4, "INS": ln.CAP | ln.IN << 5, "STAT": ln.TAPMISS}[name]
+             "SYM": ln.STAGED | ln.COMMITTED << 4, "INS": ln.CAP | ln.IN << 5,
+             "STAT": ln.TAPMISS | ln.LCTERR << 1}[name]
     elif b == "TRT":
         t = ch.threads[i]
         v = {"PC": t.PC, "STAT": t.READY | t.RUNNING << 1 | t.ARMED << 2 | t.EN << 3 | t.LATE << 4
@@ -140,6 +141,8 @@ def write_runtime(ch, addr, v):
         elif name == "STAT":
             if v & 1 and ("TAPMISS", i) not in ev:
                 ln.TAPMISS = 0
+            if v & 2 and ("LCTERR", i) not in ev:      # v5 (D55)
+                ln.LCTERR = 0
     elif b == "TRT":
         t = ch.threads[i]
         if name == "PC":

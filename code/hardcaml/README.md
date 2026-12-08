@@ -4,21 +4,20 @@ This directory contains two things:
 
 1. **`Md2_line`**: a Hardcaml re-implementation of the Metronome line block `src/md2_line.v`. It covers the beat
    generator, hold/stretch, follower re-alignment, three taps with FIRED/TAPMISS, capture/snapshot/LUT input symbol,
-   and the staged/committed output symbol with the D28 start commit. It is meant to match the Verilog port for port
-   and cycle for cycle. Formal equivalence against the hand-written RTL (Yosys `equiv_*` and EQY) checks that, and a
-   set of mutants acts as negative controls.
+   and the staged/committed output symbol with the D28 start commit. The v5 twin includes TMMASK, MOD2, direct stream
+   TX/RX/duplex, and the line-coding table (LCT) with sticky LCTERR. The CI equivalence harness uses Yosys `equiv_*`
+   and EQY to check the emitted `HAS_LCT=1` circuit against the hand-written RTL, with mutants as negative controls.
 2. **`Score_dsl`**: a small typed OCaml DSL that builds Metronome `.score` protocol specifications and renders them
    as text the Python reference (`code/score`) accepts. It ships with examples for UART 8N1, SPI mode 0 and HDLC.
 
-## Status (2026-12-07, branch `metronome-v4.0`, baseline `1b9257d`)
+## Status on `metronome-v5.0`
 
 | Item | Status |
 |---|---|
-| OCaml / Hardcaml sources (`lib/`, `bin/`, `test/`) | **Authored and statically audited only.** OCaml is not installed on the authoring machine (Windows, no opam/WSL), so nothing here has been compiled or run yet. **Pending Linux CI** (`.github/workflows/hardcaml.yaml`, job `hardcaml`). |
-| Hardcaml output ≡ `src/md2_line.v` | **Pending Linux CI.** Not proven yet. |
-| Yosys/EQY harness (`equiv/`) | **Run locally** (Yosys and EQY from OSS CAD Suite 20261022): `src/md2_line.v` against a renamed copy of itself, plus 6 mutants that must be rejected. See `data/processed/hardcaml_20261207/report.md`. |
-| Proxy gate (`equiv/proxy/`) | Hand transcription of `lib/md2_line.ml` into Hardcaml-style Verilog, checked locally against `src/md2_line.v`. This checks the logic as written in OCaml, but it is **not** Hardcaml output. |
-| `.score` goldens (`scores/*.score`) | **Run locally**: each one parses, passes `score.check`, encodes to a bus identical to `code/score/lib/<name>.score` and decodes to the same events. Whether the OCaml renderer reproduces them byte for byte is **pending CI** (`test_score_dsl`, plus `diff` in CI). |
+| OCaml / Hardcaml sources (`lib/`, `bin/`, `test/`) | Statically audited for v5. Build, Cyclesim, Verilog and Score emission, and emitted-Verilog equivalence await the Linux `hardcaml` job. |
+| Directed scenarios (`test/rtl/directed_tb.v`) | Icarus replay against the handwritten RTL covers both values of `HAS_LCT`. |
+| Yosys/EQY harness (`equiv/`) | Local checks use `HAS_LCT=1` for RTL self-equivalence and comparison with the hand-transcribed proxy. Local results are in `data/processed/hardcaml_20261207/report.md`. |
+| `.score` goldens (`scores/*.score`) | The three checked-in examples pass the Python checker and match the buses and decoded events in `code/score/lib`. OCaml byte-for-byte rendering awaits Linux CI. |
 
 ## Layout
 
@@ -28,9 +27,9 @@ This directory contains two things:
 | `lib/md2_line.ml{,i}` | `Map` (the `HO_LINE_*` offsets), `Line_cfg` (builds the 256-bit `cfg`), `I`/`O` interfaces, `create`, `circuit` |
 | `lib/score_dsl.ml{,i}` | The DSL: wires, clock modes, symbols, recognisers, bit coding, CRCs, grammar, aborts, params; `check`, `to_string` |
 | `lib/score_examples.ml` | `uart_8n1`, `spi_mode0`, `hdlc` written in the DSL |
-| `bin/emit_verilog.ml` | `dune exec bin/emit_verilog.exe [-- -name NAME]` prints Verilog (default module `md2_line_hc`) |
+| `bin/emit_verilog.ml` | `dune exec bin/emit_verilog.exe [-- -name NAME]` prints Verilog (default module `md2_line_hc`, `HAS_LCT=1`). Use `-- -no-lct` to emit a line for `HAS_LCT=0`. |
 | `bin/emit_scores.ml` | `dune exec bin/emit_scores.exe -- OUTDIR` writes the example `.score` files |
-| `test/test_md2_line.ml` | Cyclesim: 9 directed tests, plus a directed replay and 40 x 1500-cycle random co-simulations against an integer port of `sim/reference/metronome2/line.py` |
+| `test/test_md2_line.ml` | Cyclesim directed tests and 56 seeded model co-simulations (1,500 random cycles and a start cycle per seed, including both `HAS_LCT` values) |
 | `test/test_score_dsl.ml` | The examples are well formed and render exactly to `scores/*.score`; renderer precedence; checker diagnostics |
 | `equiv/check_equiv.ys` | Yosys: `equiv_make md2_line md2_line_hc` → `equiv_simple -seq 5` → `equiv_induct -seq 5` → `equiv_status -assert` |
 | `equiv/check_mutant.ys` | The same flow with a broken gold copy (`md2_line_mutant`). It must fail. |
@@ -53,34 +52,30 @@ dune exec bin/emit_scores.exe -- scores/out
 python ../../code/hardcaml/scores/check_scores.py scores/out     # from code/hardcaml; or pass the path from the root
 ```
 
-Without OCaml (the harness and the goldens only; Windows needs OSS CAD Suite `bin` and `lib` on `PATH`, and Git Bash
-for EQY):
+Without OCaml, run from the repository root after putting OSS CAD Suite `bin` and `lib` on `PATH` on Windows.
 
 ```sh
-cd code/hardcaml/equiv
-python run_equiv.py --self  --eqy     # harness smoke check plus negative controls
-python run_equiv.py --proxy --eqy     # the OCaml logic, via the hand transcription
-python ../scores/check_scores.py ../scores
+python code/hardcaml/equiv/run_equiv.py --self --eqy --eqy-negative
+python code/hardcaml/equiv/run_equiv.py --proxy --eqy
+python code/hardcaml/scores/check_scores.py code/hardcaml/scores
 ```
 
-EQY dispatches its partitions with `make`. Where `make` is missing (native Windows), `run_equiv.py` runs each
-generated `strategies/*/sby/run.sh` with bash instead, and reads its `status` file.
+EQY dispatches its partitions with `make`. The fallback uses EQY setup mode and invokes SBY directly for each
+generated partition when `make` is unavailable.
 
 ## How the equivalence is set up
 
 * Yosys `equiv_make` pairs nets by name. Ports match by construction. The Hardcaml twin also names its internal
-  registers `first`, `sc`, `w`, `sn` and `rem`, and its main combinational nets (`edg`, `accept`, `nx`, `hold`,
-  `ph_f`, `staged_n`, `w_next`, ...), exactly as in the Verilog. Because the state is correlated, `equiv_induct`
-  can close the induction. Registers that drive ports are left unnamed (Hardcaml names them after the port, and
-  Yosys merges the alias).
+  registers `first`, `sc`, `w`, `sn`, `rem` and `snap_d`, and its main combinational nets, as in the Verilog.
+  The harness normalizes the generated RTL names `g_lct.lct_st` and `g_lct.lct_q` to match the twin's flat state
+  names. Outputs such as `lct_err` match by port name.
 * Negative controls (`MUTANTS` in `run_equiv.py`) inject single behavioural bugs into a copy of the gold RTL: the
   TAPMISS clear bit, the window-wrap test, the move-versus-host precedence on RUN, the D28 start commit, the frz
-  gating of HELD, and follower SYNC clearing on wrap. Each mutant must leave unproven `$equiv` cells. A read or
-  elaboration error does not count as a rejection.
-* EQY: the `c_*` configuration fields and `tk[]` are kept out of name matching. They only alias bits of `cfg`, and
-  several name the same bit (`c_htap = c_hold[6:5]`). Matching them made EQY cut one alias as a free partition input
-  while the other side read the other alias, which produced 6 false mismatches when `src/md2_line.v` was checked
-  against itself (`data/raw/hardcaml_20261207/self_eqy_partitions_first_run.log`).
+  gating of HELD, follower SYNC clearing on wrap, an ignored TMMASK, and LCTERR clear overriding a new error.
+  Each mutant must leave unproven `$equiv` cells. The EQY negative check requires a failing SBY assertion.
+* The EQY configuration excludes configuration aliases such as `c_htap = cfg[230:229]` and aliases inside the
+  LCT lookup block. This keeps those wires from becoming independent partition inputs. The LCT state and
+  all top-level outputs remain match points.
 
 ## Hardcaml/OCaml notes for maintainers
 
@@ -92,6 +87,3 @@ generated `strategies/*/sby/run.sh` with bash instead, and reads its `status` fi
   active-low with the same priority as the Verilog `if (!rst_n)`.
 * `mux sel list` repeats the last element for out-of-range selects. `th` (HTAP = 3 → T2) and `staged_n`
   (SYM_OP = 3 → XOR, Verilog `default`) rely on that.
-* API assumptions to confirm in CI (Hardcaml v0.17): `Always.Variable.reg spec ~enable ~width`,
-  `Reg_spec.create ~clock ()`, the `.:[hi, lo]` / `.:(i)` selectors, positional `uresize`, `Bits.of_int ~width`,
-  `Cyclesim.outputs ~clock_edge:Side.Before`, `Rtl.print Verilog`, `[@@deriving hardcaml]` in `.mli` signatures.

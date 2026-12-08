@@ -507,7 +507,14 @@
     "PINB": 4,
     "LUT0": 32,
     "LUT1": 32,
-    "HOLD": 8
+    "HOLD": 8,
+    "TMMASK": 1,
+    "MOD2": 16,
+    "MOD2_SEL": 2,
+    "SER_MODE": 2,
+    "STR_SEL": 1,
+    "LCT_EN": 1,
+    "LCT_MODE": 2
    },
    "instances": 4
   },
@@ -554,17 +561,24 @@
     "MARK": 12
    },
    "instances": 2
+  },
+  "lct": {
+   "fields": {
+    "TAB": 128
+   },
+   "instances": 2
   }
  },
  "config_bits": {
-  "line": 900,
+  "line": 1000,
   "thread": 216,
   "out": 602,
   "oe": 256,
   "lfsr": 64,
-  "stream": 74
+  "stream": 74,
+  "lct": 256
  },
- "config_bits_total": 2112,
+ "config_bits_total": 2468,
  "host_map": {
   "PROG_BASE": 0,
   "DATA_BASE": 4096,
@@ -572,6 +586,7 @@
   "THREAD_BASE": 8320,
   "LFSR_BASE": 8384,
   "STREAM_BASE": 8400,
+  "LCT_BASE": 8416,
   "OUT_BASE": 8448,
   "CTRL_BASE": 9216,
   "LRT_BASE": 9232,
@@ -584,6 +599,7 @@
   "THREAD": 8,
   "LFSR": 8,
   "STREAM": 8,
+  "LCT": 16,
   "OUT": 16,
   "LRT": 8,
   "TRT": 2,
@@ -655,7 +671,7 @@
      "T0EDGE",
      1,
      "W",
-     "bits 3:0 pin, 5:4 polarity, bit 6 T0SRC (tap 0 from this edge)"
+     "bits 3:0 pin, 5:4 polarity, bit 6 T0SRC (tap 0 from this edge), bit 7 TMMASK (v5: TAPMISS suppressed)"
     ],
     "0x12": [
      "PINS",
@@ -686,6 +702,18 @@
      1,
      "W",
      "bits 3:0 HPIN, bit 4 HLVL, bits 6:5 HTAP (3 disables), bit 7 HEN"
+    ],
+    "0x1D": [
+     "MOD2",
+     2,
+     "W",
+     "v5 second phase modulus (used while MOD2_SEL selects a set COMMITTED bit)"
+    ],
+    "0x1F": [
+     "V5",
+     1,
+     "W",
+     "v5: bits 1:0 MOD2_SEL (0 off, 1/2/3 COMMITTED bit 0/1/3), bits 3:2 SER_MODE (0 off, 1 TX, 2 RX, 3 duplex), bit 4 STR_SEL, bit 5 LCT_EN (lines 0, 1), bits 7:6 LCT_MODE (0 TX, 1 TX diff-in, 2 RX, 3 RX diff-in)"
     ]
    }
   },
@@ -767,6 +795,19 @@
      2,
      "W",
      "byte position for MARK, bits 11:0"
+    ]
+   }
+  },
+  "LCT": {
+   "base": 8416,
+   "stride": 16,
+   "instances": 2,
+   "regs": {
+    "0x00": [
+     "TAB",
+     16,
+     "W",
+     "v5 line-coding table, entry {state[2:0], d}; entry bits 2:0 next state, 3 out0, 4 out1, 5 hold, 7:6 q_op (TX) or bit 6 push_raw, bit 7 error (RX)"
     ]
    }
   },
@@ -895,7 +936,7 @@
      "STAT",
      1,
      "W1C",
-     "bit 0 TAPMISS"
+     "bit 0 TAPMISS, bit 1 LCTERR (v5)"
     ]
    }
   },

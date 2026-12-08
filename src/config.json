@@ -40,6 +40,7 @@
   "VERILOG_DEFINES": ["USE_IHP_SRAM", "USE_IHP_CELLS"],
   "VERILOG_INCLUDE_DIRS": ["dir::."],
 
+  "//": "The floorplan step uses SRAM LEFs with Metal4 obstruction gaps verified against the PDK GDS.",
   "//": "IHP SRAM macros, set up as in ttcodebot/ttihp-cmos5l-sram-example. The power-stripe step",
   "//": "(librelane_plugin_sram_pdn.py and odb_stripes.py at the project root) runs right after OpenROAD.GeneratePDN;",
   "//": "src/pdn_cfg.tcl leaves out the per-macro grid.",
@@ -49,7 +50,10 @@
   "//": "the macro edge and the core edge were promoted to full-height stripes and shorted VPWR to VGND (v1.0 LVS, r5).",
   "meta": {
     "flow": "Classic",
-    "substituting_steps": { "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes" }
+    "substituting_steps": {
+      "OpenROAD.Floorplan": "Project.FloorplanWithSramPdnViews",
+      "+OpenROAD.GeneratePDN": "Project.ExtendPowerStripes"
+    }
   },
   "MACROS": {
     "RM_IHPSG13_1P_256x64_c2_bm_bist": {

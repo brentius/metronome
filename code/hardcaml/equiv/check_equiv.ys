@@ -2,14 +2,16 @@
 # Run from code/hardcaml/equiv/ after placing the gate at build/md2_line_hc.v
 # (run_equiv.py does this; CI: dune exec bin/emit_verilog.exe > equiv/build/md2_line_hc.v).
 #
-# equiv_make pairs nets of the same name (ports, and the internal registers first/sc/w/sn/rem and
-# the named combinational nets that the Hardcaml twin keeps from the Verilog); equiv_simple proves
-# the pairs combinationally over 5 cycles of history, equiv_induct proves the remainder by temporal
+# equiv_make pairs ports and same-named internal nets. Normalize the two LCT state names from the
+# RTL generate block to match the flat Hardcaml names. equiv_simple tries 5 cycles of history,
+# equiv_induct proves the remainder by temporal
 # induction, and equiv_status -assert fails the run if any $equiv cell is left unproven.
 read_verilog -I ../../../src ../../../src/md2_line.v
+chparam -set HAS_LCT 1 md2_line
 read_verilog -I ../../../src build/md2_line_hc.v
 proc
 opt_clean
+rename -unescape */w:g_lct.lct_st */w:g_lct.lct_q
 equiv_make md2_line md2_line_hc equiv
 hierarchy -top equiv
 equiv_simple -seq 5

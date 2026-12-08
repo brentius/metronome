@@ -33,6 +33,8 @@ module md2_stream #(
     input  wire        clr_starved,   // host CTL bit 7
     // sources and guards
     output wire        bit_out,       // Sk.BIT
+    output wire        is_tx,
+    output wire        is_rx,
     output wire [7:0]  byte_out,      // Sk.BYTE
     output wire        g_end,
     output wire        g_mark,
@@ -78,6 +80,8 @@ module md2_stream #(
     wire done   = (bitin & last) | (fl & ((bidx != 3'd0) | bitin));
 
     assign bit_out  = tx & cv & ~end_c & cur[bsel];
+    assign is_tx    = tx;
+    assign is_rx    = rxm;
     assign byte_out = cfg_mode ? pend : cur;
     assign g_end    = end_c;
     assign g_mark   = (pos == cfg_mark) & (bidx == 3'd0);

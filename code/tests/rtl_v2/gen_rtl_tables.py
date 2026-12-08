@@ -28,17 +28,20 @@ REG_MASK = {
     ("LINE", "INC"): [0xFF, 0xFF], ("LINE", "MOD"): [0xFF, 0xFF], ("LINE", "T0"): [0xFF, 0xFF],
     ("LINE", "T1"): [0xFF, 0xFF], ("LINE", "T2"): [0xFF, 0xFF], ("LINE", "PRE"): [0xFF, 0xFF],
     ("LINE", "WLO"): [0xFF, 0xFF], ("LINE", "WHI"): [0xFF, 0xFF],
-    ("LINE", "EDGE"): [0xFF], ("LINE", "T0EDGE"): [0x7F], ("LINE", "PINS"): [0xFF], ("LINE", "SNAP"): [0x03],
+    ("LINE", "EDGE"): [0xFF], ("LINE", "T0EDGE"): [0xFF], ("LINE", "PINS"): [0xFF], ("LINE", "SNAP"): [0x03],
     ("LINE", "LUT0"): [0xFF] * 4, ("LINE", "LUT1"): [0xFF] * 4, ("LINE", "HOLD"): [0xFF],
+    ("LINE", "MOD2"): [0xFF, 0xFF], ("LINE", "V5"): [0xFF],            # v5 (T0EDGE bit 7 is TMMASK)
     ("THREAD", "CFG"): [0xFF], ("THREAD", "W0C"): [0x3F], ("THREAD", "W1C"): [0x3F],
     ("THREAD", "W0H"): [0xFF], ("THREAD", "W1H"): [0xFF],
     ("LFSR", "POLY"): [0xFF] * 4,
+    ("LCT", "TAB"): [0xFF] * 16,                                           # v5
     ("STREAM", "MODE"): [0x03], ("STREAM", "START"): [0xFF, 0x07], ("STREAM", "LEN"): [0xFF, 0x0F],
     ("STREAM", "MARK"): [0xFF, 0x0F],
     ("OUT", "BIND"): [0x1F], ("OUT", "SEL"): [0x3F], ("OUT", "LUT"): [0xFF] * 4, ("OUT", "OE"): [0xFF] * 4,
 }
-CFG_BLOCKS = ["LINE", "THREAD", "LFSR", "STREAM", "OUT"]
-CFG_BITS_KEY = {"LINE": ["line"], "THREAD": ["thread"], "LFSR": ["lfsr"], "STREAM": ["stream"], "OUT": ["out", "oe"]}
+CFG_BLOCKS = ["LINE", "THREAD", "LFSR", "STREAM", "LCT", "OUT"]
+CFG_BITS_KEY = {"LINE": ["line"], "THREAD": ["thread"], "LFSR": ["lfsr"], "STREAM": ["stream"], "LCT": ["lct"],
+                "OUT": ["out", "oe"]}
 
 
 def _block_geom(b):

@@ -3,11 +3,14 @@
    Two layers:
    - directed tests with hand-derived expectations for each behaviour (reset, beat
      accumulator / wrap / SEG, hold, follower window, TAPMISS, capture / LUT symbol, FIRST and
-     the D28 start commit, frz invariance, write precedence);
+     the D28 start commit, frz invariance, write precedence; v5: TMMASK, MOD2, direct stream
+     TX / RX / duplex, the line-coding table for USB and CAN, LCTERR write-1-clear, freeze of
+     the direct paths, a line built without the table). test/rtl/directed_tb.v replays the same
+     stimulus and expectations on src/md2_line.v;
    - random co-simulation against [Model], an integer port of
-     sim/reference/metronome2/line.py (comb + commit + fix_fired) extended with what the v3 RTL
-     adds: the frz gating (SPEC v2 12.3) and the host writes of PHASE / CTL / STAT applied
-     after the generator and the CTL move.
+     sim/reference/metronome2/line.py (comb + commit + fix_fired, v5 included) extended with
+     what the RTL adds: the frz gating (SPEC v2 12.3) and the host writes of PHASE / CTL / STAT
+     applied after the generator and the CTL move.
 
    Pin levels respect the md2_line input contract: bits 13..15 of lvl / rise / fall are 0. *)
 
@@ -36,6 +39,10 @@ let clear_inputs h =
     ; i.lvl
     ; i.rise
     ; i.fall
+    ; i.tx_ok_s
+    ; i.tx_end_s
+    ; i.tx_bit_s
+    ; i.rx_ok_s
     ; i.ctl_we
     ; i.ctl_d
     ; i.sym_we
@@ -52,8 +59,17 @@ let clear_inputs h =
 
 let cycle h = Cyclesim.cycle h.sim
 
-let make cfg =
-  let sim = Sim.create L.create in
+(* a line-coding table: 16 entry bytes, index {state[2:0], d} *)
+let zero_tab = Array.create ~len:16 0
+
+let table f = Array.init 16 ~f:(fun k -> f (k / 2) (k % 2))
+
+let tab_bits tab =
+  Array.to_list tab |> List.map ~f:(Bits.of_int ~width:8) |> Bits.concat_lsb
+;;
+
+let make ?(has_lct = true) ?(tab = zero_tab) cfg =
+  let sim = Sim.create (L.create ~has_lct) in
   let h =
     { sim
     ; i = Cyclesim.inputs sim
@@ -63,6 +79,7 @@ let make cfg =
   in
   clear_inputs h;
   h.i.cfg := Cfg.to_bits cfg;
+  h.i.lct_tab := tab_bits tab;
   set h.i.rst_n 0;
   cycle h;
   set h.i.rst_n 1;
@@ -104,6 +121,10 @@ module Model = struct
     ; mutable staged : int
     ; mutable committed : int
     ; mutable tapmiss : int
+    ; mutable snap_d : int
+    ; mutable lct_st : int
+    ; mutable lct_q : int
+    ; mutable lct_err : int
     }
 
   let create () =
@@ -122,6 +143,10 @@ module Model = struct
     ; staged = 0
     ; committed = 0
     ; tapmiss = 0
+    ; snap_d = 0
+    ; lct_st = 0
+    ; lct_q = 0
+    ; lct_err = 0
     }
   ;;
 
@@ -130,6 +155,10 @@ module Model = struct
     ; lvl : int
     ; rise : int
     ; fall : int
+    ; tx_ok_s : int (* stream status, bit k = stream k *)
+    ; tx_end_s : int
+    ; tx_bit_s : int
+    ; rx_ok_s : int
     ; ctl : int option (* Lk.CTL move *)
     ; sym : (int * int) option (* (op, d) *)
     ; h_ph_we : int
@@ -143,6 +172,10 @@ module Model = struct
     ; lvl = 0
     ; rise = 0
     ; fall = 0
+    ; tx_ok_s = 0
+    ; tx_end_s = 0
+    ; tx_bit_s = 0
+    ; rx_ok_s = 0
     ; ctl = None
     ; sym = None
     ; h_ph_we = 0
@@ -153,7 +186,12 @@ module Model = struct
   ;;
 
   type comb =
-    { beat : int
+    { auto_adv : int
+    ; tx_sel : int
+    ; rx_we : int
+    ; rx_bit : int
+    ; rx_sel : int
+    ; beat : int
     ; tap : int
     ; in_sym : int
     ; cap : int
@@ -172,8 +210,9 @@ module Model = struct
     | _ -> 0
   ;;
 
-  (* one cycle: returns the combinational outputs and updates [s] to the post-edge state *)
-  let step (c : Cfg.t) s (x : inp) =
+  (* one cycle: returns the combinational outputs and updates [s] to the post-edge state.
+     [tab] is the line-coding table, unused unless [has_lct]. *)
+  let step (c : Cfg.t) ~has_lct ~(tab : int array) s (x : inp) =
     let t = [| c.t0; c.t1; c.t2 |] in
     let e_pin = c.edge land 15
     and e_pol = (c.edge lsr 4) land 3
@@ -181,7 +220,26 @@ module Model = struct
     and follow = bit c.edge 7 = 1 in
     let t0e_pin = c.t0edge land 15
     and t0e_pol = (c.t0edge lsr 4) land 3
-    and t0src = bit c.t0edge 6 = 1 in
+    and t0src = bit c.t0edge 6 = 1
+    and tmmask = bit c.t0edge 7 = 1 in
+    let mod2_sel = c.v5 land 3
+    and ser_tx = bit c.v5 2 = 1
+    and ser_rx = bit c.v5 3 = 1
+    and str_sel = bit c.v5 4
+    and lct_en = has_lct && bit c.v5 5 = 1
+    and lct_eq = bit c.v5 6 = 1
+    and lct_rx_dir = bit c.v5 7 = 1 in
+    (* MOD2 (D53): the modulus in force while [sym] is the committed symbol *)
+    let mod_for sym =
+      let sel =
+        match mod2_sel with
+        | 1 -> bit sym 0
+        | 2 -> bit sym 1
+        | 3 -> bit sym 3
+        | _ -> 0
+      in
+      if sel = 1 then c.mod2 else c.mod_
+    in
     let pa_sel = c.pins land 15
     and pb_sel = (c.pins lsr 4) land 15 in
     let hpin = c.hold land 15
@@ -197,11 +255,13 @@ module Model = struct
     let inwin = if c.wlo <= c.whi then c.wlo <= ph && ph <= c.whi else ph >= c.wlo || ph <= c.whi in
     let start = edge && s.arm = 1 && not run in
     let accept = edge && run && s.ren = 1 && ((not wen) || inwin) in
+    let eff_mod = mod_for s.committed in
     let n = ph + c.inc in
-    let over = n >= c.mod_ in
-    let nx = if over then n - c.mod_ else n in
+    let over = n >= eff_mod in
+    (* the next phase is 16 bits wide: the RTL keeps nxw[15:0] *)
+    let nx = (if over then n - eff_mod else n) land 0xFFFF in
     let crossing tv = if over then tv > ph || tv <= nx else ph < tv && tv <= nx in
-    let tlt k = t.(k) < c.mod_ in
+    let tlt k = t.(k) < eff_mod in
     let hold =
       hen
       && runa
@@ -250,18 +310,6 @@ module Model = struct
     let snap = if c.snap = 3 then beat else bit tap c.snap = 1 in
     let cap = (s.rem lsl 4) lor s.sn in
     let in_sym = (bit c.lut1 cap lsl 1) lor bit c.lut0 cap in
-    let comb =
-      { beat = b2i beat
-      ; tap
-      ; in_sym
-      ; cap
-      ; seg = popcount3 s.fired
-      ; pina = pa
-      ; pinb = pb
-      ; pina_rise = bit x.rise pa_sel
-      ; pina_fall = bit x.fall pa_sel
-      }
-    in
     (* next state: generator, then the CTL move, then the host writes *)
     let ph_c = if start || accept then c.pre else if adv then nx else ph in
     let run_c, arm_c, ren_c =
@@ -287,9 +335,67 @@ module Model = struct
       else ph_c
     in
     let starting = run_f = 1 && not run in
+    (* direct stream paths (D54, D55), all from cycle-t state *)
+    let rx_sel = str_sel lxor b2i (ser_tx && ser_rx) in
+    let tx_ok = bit x.tx_ok_s str_sel = 1 && nf in
+    let tx_end = bit x.tx_end_s str_sel = 1 in
+    let tx_bit = if tx_ok then bit x.tx_bit_s str_sel else 0 in
+    let rx_act = ser_rx && s.snap_d = 1 && bit x.rx_ok_s rx_sel = 1 && nf in
+    let lct_tx = lct_en && not lct_rx_dir
+    and lct_rx = lct_en && lct_rx_dir in
+    let rx_in = bit in_sym 0 in
+    let d_of v q = if lct_eq then b2i (v = q) else v in
+    let step_in = if lct_rx_dir then rx_in else tx_bit in
+    let step_e = tab.((s.lct_st lsl 1) lor d_of step_in s.lct_q) in
+    let start_e = tab.(d_of tx_bit (bit staged_n 0)) in
+    let tx_level e q =
+      match e lsr 6 with
+      | 0 -> bit e 3
+      | 1 -> q lxor bit e 3
+      | 2 -> tx_bit
+      | _ -> q lxor 1
+    in
+    let q_step = tx_level step_e s.lct_q in
+    let q_start = tx_level start_e (bit staged_n 0) in
+    let hold_step = lct_tx && bit step_e 5 = 1
+    and hold_start = lct_tx && bit start_e 5 = 1 in
+    let tx_start = ser_tx && tx_ok && not tx_end in
+    let tx_beat = ser_tx && tx_ok && ((not tx_end) || hold_step) in
+    let auto_adv =
+      (starting && tx_start && not hold_start)
+      || (beat && tx_beat && (not hold_step) && not tx_end)
+    in
+    let rx_we = rx_act && not (lct_rx && bit step_e 5 = 1) in
+    let rx_bit = if lct_rx && bit step_e 6 = 0 then bit step_e 3 else rx_in in
+    let direct = staged_n land 0xE lor tx_bit in
+    let lct_sym e q = staged_n land 0xC lor (bit e 4 lsl 1) lor q in
+    let comm_start =
+      if not tx_start then staged_n else if lct_tx then lct_sym start_e q_start else direct
+    in
+    let comm_beat =
+      if not tx_beat then staged_n else if lct_tx then lct_sym step_e q_step else direct
+    in
+    let start_mod = mod_for comm_start in
     let start_bits =
-      let b k = (not (k = 0 && t0src)) && tlt k && t.(k) <= ph_f in
+      let b k = (not (k = 0 && t0src)) && t.(k) < start_mod && t.(k) <= ph_f in
       b2i (b 0) lor (b2i (b 1) lsl 1) lor (b2i (b 2) lsl 2)
+    in
+    let comb =
+      { auto_adv = b2i auto_adv
+      ; tx_sel = str_sel
+      ; rx_we = b2i rx_we
+      ; rx_bit
+      ; rx_sel
+      ; beat = b2i beat
+      ; tap
+      ; in_sym
+      ; cap
+      ; seg = popcount3 s.fired
+      ; pina = pa
+      ; pinb = pb
+      ; pina_rise = bit x.rise pa_sel
+      ; pina_fall = bit x.fall pa_sel
+      }
     in
     if nf then s.held <- b2i hold;
     s.ph <- ph_f;
@@ -307,9 +413,32 @@ module Model = struct
     s.fired <- (if starting then start_bits else fired_next);
     s.first <- b2i (starting || (s.first = 1 && not beat));
     s.staged <- staged_n;
-    if beat || starting then s.committed <- staged_n;
-    s.tapmiss <- b2i (!miss || (s.tapmiss = 1 && not (x.h_stat_we && bit x.h_d 0 = 1)));
+    if starting then s.committed <- comm_start else if beat then s.committed <- comm_beat;
+    s.tapmiss
+    <- b2i
+         ((!miss && not tmmask)
+          || (s.tapmiss = 1 && not (x.h_stat_we && bit x.h_d 0 = 1)));
+    if has_lct
+    then (
+      if starting
+      then (
+        let first_tx = tx_start && lct_tx in
+        s.lct_st <- (if first_tx then start_e land 7 else 0);
+        s.lct_q <- (if first_tx then q_start else bit staged_n 0))
+      else if beat && tx_beat && lct_tx
+      then (
+        s.lct_st <- step_e land 7;
+        s.lct_q <- q_step)
+      else if rx_act && lct_rx
+      then (
+        s.lct_st <- step_e land 7;
+        s.lct_q <- rx_in);
+      s.lct_err
+      <- b2i
+           ((rx_act && lct_rx && bit step_e 7 = 1)
+            || (s.lct_err = 1 && not (x.h_stat_we && bit x.h_d 1 = 1))));
     s.w <- w_next;
+    if nf then s.snap_d <- b2i snap;
     if snap
     then (
       s.sn <- w_next;
@@ -324,6 +453,10 @@ let drive h (x : Model.inp) =
   set h.i.lvl x.lvl;
   set h.i.rise x.rise;
   set h.i.fall x.fall;
+  set h.i.tx_ok_s x.tx_ok_s;
+  set h.i.tx_end_s x.tx_end_s;
+  set h.i.tx_bit_s x.tx_bit_s;
+  set h.i.rx_ok_s x.rx_ok_s;
   (match x.ctl with
    | Some d ->
      set h.i.ctl_we 1;
@@ -348,6 +481,11 @@ let drive h (x : Model.inp) =
 
 let compare_cycle ~ctx h (c : Model.comb) (s : Model.st) =
   let chk name e r = check_int (ctx ^ " " ^ name) e (get r) in
+  chk "auto_adv" c.auto_adv h.ob.auto_adv;
+  chk "tx_sel" c.tx_sel h.ob.tx_sel;
+  chk "rx_we" c.rx_we h.ob.rx_we;
+  chk "rx_bit" c.rx_bit h.ob.rx_bit;
+  chk "rx_sel" c.rx_sel h.ob.rx_sel;
   chk "beat" c.beat h.ob.beat;
   chk "tap" c.tap h.ob.tap;
   chk "in_sym" c.in_sym h.ob.in_sym;
@@ -367,17 +505,18 @@ let compare_cycle ~ctx h (c : Model.comb) (s : Model.st) =
   chk "staged" s.staged h.oa.staged;
   chk "committed" s.committed h.oa.committed;
   chk "tapmiss" s.tapmiss h.oa.tapmiss;
+  chk "lct_err" s.lct_err h.oa.lct_err;
   chk "cap'" ((s.rem lsl 4) lor s.sn) h.oa.cap
 ;;
 
 (* run the simulator and the model side by side on a list of inputs *)
-let lockstep ?(ctx = "") cfg inputs =
-  let h = make cfg in
+let lockstep ?(ctx = "") ?(has_lct = true) ?(tab = zero_tab) cfg inputs =
+  let h = make ~has_lct ~tab cfg in
   let s = Model.create () in
   List.iteri inputs ~f:(fun k x ->
     drive h x;
     cycle h;
-    let c = Model.step cfg s x in
+    let c = Model.step cfg ~has_lct ~tab s x in
     compare_cycle ~ctx:(Printf.sprintf "%s cycle %d" ctx k) h c s);
   h
 ;;
@@ -704,11 +843,361 @@ let test_precedence () =
   check_int "byte 0 wins when both strobes are set" 0x1234 p
 ;;
 
+(* -------------------------------------------------------------------------------- directed v5 tests *)
+
+let v5 ?(mod2_sel = 0) ?(ser = 0) ?(str_sel = 0) ?(lct_en = 0) ?(lct_mode = 0) () =
+  mod2_sel
+  lor (ser lsl 2)
+  lor (str_sel lsl 4)
+  lor (lct_en lsl 5)
+  lor (lct_mode lsl 6)
+;;
+
+(* LCT entry bytes. TX: q_op 0 q := out0, 1 q ^= out0, 2 q := stream bit, 3 q := not q.
+   RX: push out0 (or the raw bit) unless [hold]; [err] sets LCTERR. *)
+let ent ?(out0 = 0) ?(hold = 0) ?(qop = 0) next =
+  next lor (out0 lsl 3) lor (hold lsl 5) lor (qop lsl 6)
+;;
+
+let rent ?(out0 = 0) ?(hold = 0) ?(raw = 0) ?(err = 0) next =
+  next lor (out0 lsl 3) lor (hold lsl 5) lor (raw lsl 6) lor (err lsl 7)
+;;
+
+(* USB full speed: NRZI (0 = transition) with a stuffed 0 after six 1s *)
+let usb_tx =
+  table (fun st d ->
+    if st >= 6
+    then ent 0 ~out0:1 ~hold:1 ~qop:1
+    else if d = 1
+    then ent (st + 1) ~qop:1
+    else ent 0 ~out0:1 ~qop:1)
+;;
+
+let usb_rx =
+  table (fun st d ->
+    if st >= 6
+    then if d = 1 then rent 0 ~hold:1 ~err:1 else rent 0 ~hold:1
+    else if d = 1
+    then rent (st + 1) ~out0:1
+    else rent 0)
+;;
+
+(* CAN: a complementary stuff bit after five equal bits; stuff bits count in the next run *)
+let can_tx =
+  table (fun st d ->
+    if st = 0
+    then ent 1 ~qop:2
+    else if st >= 5
+    then ent 1 ~hold:1 ~qop:3
+    else if d = 1
+    then ent (st + 1) ~qop:2
+    else ent 1 ~qop:2)
+;;
+
+let can_rx =
+  table (fun st d ->
+    if st = 0
+    then rent 1 ~raw:1
+    else if st >= 5
+    then if d = 1 then rent 1 ~hold:1 ~err:1 else rent 1 ~hold:1
+    else if d = 1
+    then rent (st + 1) ~raw:1
+    else rent 1 ~raw:1)
+;;
+
+let a0_lut = 0xAAAAAAAA (* LUT0[{REM, B1, A2, A1, A0}] = A0 *)
+
+let tx_cfg v5 = { Cfg.zero with Cfg.inc = 1; mod_ = 4; t0 = off; t1 = off; t2 = off; v5 }
+
+(* tap 0 at phase 1 snapshots P1, so the direct RX push comes one cycle later *)
+let rx_cfg v5 =
+  { Cfg.zero with Cfg.inc = 1; mod_ = 4; t0 = 1; t1 = off; t2 = off; pins = 0x01; lut0 = a0_lut; v5 }
+;;
+
+let stage h v =
+  set h.i.sym_we 1;
+  set h.i.sym_op 0;
+  set h.i.sym_d v;
+  cycle h;
+  set h.i.sym_we 0;
+  set h.i.sym_d 0
+;;
+
+(* A TX stream on stream [sel] behind a host start: returns the committed symbol of the start and
+   of every beat, and the number of auto-advances. The other stream shows the complement. *)
+let run_tx h ~sel ~bits ~cycles =
+  let bits = Array.of_list bits in
+  let pos = ref 0
+  and commits = ref [] in
+  let one ~starting =
+    let ended = !pos >= Array.length bits in
+    let b = if ended then 0 else bits.(!pos) in
+    set h.i.tx_ok_s 3;
+    set h.i.tx_end_s (if ended then 1 lsl sel else 2 lsr sel);
+    set h.i.tx_bit_s (if b = 1 then 1 lsl sel else 2 lsr sel);
+    if starting
+    then (
+      set h.i.h_ctl_we 1;
+      set h.i.h_d 1);
+    cycle h;
+    set h.i.h_ctl_we 0;
+    set h.i.h_d 0;
+    if get h.ob.auto_adv = 1 then pos := !pos + 1;
+    if starting || get h.ob.beat = 1 then commits := get h.oa.committed :: !commits
+  in
+  one ~starting:true;
+  for _ = 1 to cycles do
+    one ~starting:false
+  done;
+  List.rev !commits, !pos
+;;
+
+(* one 4-cycle bit period on P1 per entry of [wire]; returns the bits pushed into the stream *)
+let run_rx h ~wire =
+  let pushed = ref [] in
+  List.iter wire ~f:(fun b ->
+    set h.i.lvl (b lsl 1);
+    for _ = 1 to 4 do
+      cycle h;
+      if get h.ob.rx_we = 1 then pushed := get h.ob.rx_bit :: !pushed
+    done);
+  List.rev !pushed
+;;
+
+let check_list msg expected actual = Alcotest.(check (list int)) msg expected actual
+
+(* TMMASK: the TAPMISS scenario with T0EDGE bit 7 set never sets TAPMISS *)
+let test_tmmask () =
+  let cfg = { Cfg.zero with Cfg.inc = 1; mod_ = 4; t0 = 2; t1 = off; t2 = off; t0edge = 0x80 } in
+  let h = make cfg in
+  host_ctl h 0b001;
+  set h.i.h_ph_we 0b01;
+  set h.i.h_d 3;
+  cycle h;
+  set h.i.h_ph_we 0;
+  set h.i.h_d 0;
+  cycle h;
+  check_int "beat" 1 (get h.ob.beat);
+  check_int "TAPMISS masked" 0 (get h.oa.tapmiss)
+;;
+
+(* MOD 4, MOD2 9: the committed symbol bit 0 / 1 / 3 selects MOD2 *)
+let test_mod2_select () =
+  List.iter
+    [ 1, 0; 2, 1; 3, 3 ]
+    ~f:(fun (sel, b) ->
+      let cfg = { (tx_cfg (v5 ~mod2_sel:sel ())) with Cfg.mod2 = 9 } in
+      let h = make cfg in
+      stage h (1 lsl b);
+      host_ctl h 0b001;
+      for k = 1 to 18 do
+        cycle h;
+        check_int
+          (Printf.sprintf "sel %d cycle %d: beat" sel k)
+          (if k % 9 = 0 then 1 else 0)
+          (get h.ob.beat)
+      done;
+      (* staged 0 commits at the next beat, after which the period is MOD *)
+      stage h 0;
+      for _ = 1 to 8 do
+        cycle h
+      done;
+      check_int "MOD2 beat" 1 (get h.ob.beat);
+      for k = 1 to 8 do
+        cycle h;
+        check_int
+          (Printf.sprintf "sel %d back to MOD %d: beat" sel k)
+          (if k % 4 = 0 then 1 else 0)
+          (get h.ob.beat)
+      done)
+;;
+
+(* FIRED at a start is judged against the modulus of the symbol the start commits *)
+let test_mod2_fired_at_start () =
+  List.iter
+    [ 0, 0b000; 1, 0b010 ]
+    ~f:(fun (sym, fired) ->
+      let cfg = { Cfg.zero with Cfg.inc = 1; mod_ = 4; mod2 = 8; t0 = off; t1 = 5; t2 = off; v5 = 1 } in
+      let h = make cfg in
+      stage h sym;
+      set h.i.h_ph_we 0b01;
+      set h.i.h_d 6;
+      cycle h;
+      set h.i.h_ph_we 0;
+      host_ctl h 0b001;
+      check_int (Printf.sprintf "sym %d: FIRED at start" sym) fired (get h.oa.fired))
+;;
+
+(* 0xA5, LSB first, from S1; STAGED 0xE gives the upper symbol bits and the idle symbol *)
+let test_direct_tx () =
+  let h = make (tx_cfg (v5 ~ser:1 ~str_sel:1 ())) in
+  stage h 0xE;
+  let commits, adv = run_tx h ~sel:1 ~bits:[ 1; 0; 1; 0; 0; 1; 0; 1 ] ~cycles:40 in
+  check_list "committed" [ 15; 14; 15; 14; 14; 15; 14; 15; 14; 14; 14 ] commits;
+  check_int "auto-advances" 8 adv;
+  check_int "tx_sel" 1 (get h.ob.tx_sel);
+  check_int "rx_sel follows tx_sel" 1 (get h.ob.rx_sel)
+;;
+
+let test_direct_rx () =
+  let h = make (rx_cfg (v5 ~ser:2 ~str_sel:1 ())) in
+  set h.i.rx_ok_s 0b10;
+  host_ctl h 0b001;
+  let wire = [ 1; 1; 0; 1; 0; 0; 1; 0 ] in
+  check_list "pushed" wire (run_rx h ~wire);
+  check_int "rx_sel" 1 (get h.ob.rx_sel);
+  (* the other stream ready only: nothing is pushed *)
+  set h.i.rx_ok_s 0b01;
+  check_list "stream not ready" [] (run_rx h ~wire:[ 1; 0 ])
+;;
+
+(* duplex: TX from S0, RX into S1, with the committed bit looped back to P1 *)
+let test_duplex () =
+  let h = make { (rx_cfg (v5 ~ser:3 ())) with Cfg.t0 = 2 } in
+  let bits = Array.of_list [ 1; 0; 0; 1; 1; 0; 1; 0 ] in
+  let pos = ref 0
+  and pushed = ref [] in
+  let one ~starting =
+    let ended = !pos >= Array.length bits in
+    set h.i.tx_ok_s 1;
+    set h.i.rx_ok_s 2;
+    set h.i.tx_end_s (if ended then 1 else 0);
+    set h.i.tx_bit_s (if (not ended) && bits.(!pos) = 1 then 1 else 0);
+    set h.i.lvl ((get h.oa.committed land 1) lsl 1);
+    if starting
+    then (
+      set h.i.h_ctl_we 1;
+      set h.i.h_d 1);
+    cycle h;
+    set h.i.h_ctl_we 0;
+    set h.i.h_d 0;
+    if get h.ob.auto_adv = 1 then pos := !pos + 1;
+    if get h.ob.rx_we = 1 then pushed := get h.ob.rx_bit :: !pushed
+  in
+  one ~starting:true;
+  for _ = 1 to 31 do
+    one ~starting:false
+  done;
+  check_list "received" (Array.to_list bits) (List.rev !pushed);
+  check_int "tx_sel" 0 (get h.ob.tx_sel);
+  check_int "rx_sel" 1 (get h.ob.rx_sel)
+;;
+
+(* 0xFC: two transitions, six 1s, and the stuffed transition after the stream has ended *)
+let test_lct_usb_tx () =
+  let h = make ~tab:usb_tx (tx_cfg (v5 ~ser:1 ~lct_en:1 ())) in
+  let commits, adv = run_tx h ~sel:0 ~bits:[ 0; 0; 1; 1; 1; 1; 1; 1 ] ~cycles:44 in
+  check_list "wire" [ 1; 0; 0; 0; 0; 0; 0; 0; 1; 0; 0; 0 ] commits;
+  check_int "auto-advances (the stuff bit consumes nothing)" 8 adv
+;;
+
+(* a constant pin is a run of USB 1s: the seventh is a stuff violation. LCTERR is write-1-clear
+   on STAT bit 1 *)
+let test_lct_usb_rx_lcterr () =
+  let h = make ~tab:usb_rx (rx_cfg (v5 ~ser:2 ~lct_en:1 ~lct_mode:3 ())) in
+  set h.i.rx_ok_s 1;
+  host_ctl h 0b001;
+  check_list "six 1s accepted" [ 0; 1; 1; 1; 1; 1; 1 ] (run_rx h ~wire:(List.init 7 ~f:(fun _ -> 1)));
+  check_int "no error yet" 0 (get h.oa.lct_err);
+  check_list "seventh 1 is not pushed" [] (run_rx h ~wire:[ 1 ]);
+  check_int "LCTERR" 1 (get h.oa.lct_err);
+  set h.i.frz 1;
+  set h.i.h_stat_we 1;
+  set h.i.h_d 0b01;
+  cycle h;
+  check_int "STAT write without bit 1 keeps LCTERR" 1 (get h.oa.lct_err);
+  set h.i.h_d 0b10;
+  cycle h;
+  check_int "LCTERR cleared" 0 (get h.oa.lct_err)
+;;
+
+(* every entry flags an error and STAT bit 1 is written every cycle: a same-cycle set wins *)
+let test_lcterr_set_wins () =
+  let tab = table (fun _ _ -> rent 0 ~err:1) in
+  let h = make ~tab (rx_cfg (v5 ~ser:2 ~lct_en:1 ~lct_mode:2 ())) in
+  set h.i.rx_ok_s 1;
+  host_ctl h 0b001;
+  set h.i.h_stat_we 1;
+  set h.i.h_d 0b10;
+  let sets = ref 0 in
+  for k = 1 to 12 do
+    cycle h;
+    let we = get h.ob.rx_we in
+    sets := !sets + we;
+    check_int (Printf.sprintf "cycle %d: LCTERR = set this cycle" k) we (get h.oa.lct_err)
+  done;
+  check_int "three sets" 3 !sets
+;;
+
+let can_bits = [ 0; 0; 0; 0; 0; 1; 1; 1; 1; 0 ]
+let can_wire = [ 0; 0; 0; 0; 0; 1; 1; 1; 1; 1; 0; 0 ] (* 00000 -> 1 -> 1111 -> 0 *)
+
+let test_lct_can_tx () =
+  let h = make ~tab:can_tx (tx_cfg (v5 ~ser:1 ~lct_en:1 ~lct_mode:1 ())) in
+  let commits, adv = run_tx h ~sel:0 ~bits:can_bits ~cycles:52 in
+  check_list "wire" (can_wire @ [ 0; 0 ]) commits;
+  check_int "auto-advances" 10 adv
+;;
+
+let test_lct_can_rx () =
+  let h = make ~tab:can_rx (rx_cfg (v5 ~ser:2 ~lct_en:1 ~lct_mode:3 ())) in
+  set h.i.rx_ok_s 1;
+  host_ctl h 0b001;
+  check_list "stuff bits dropped" can_bits (run_rx h ~wire:can_wire);
+  check_int "no error" 0 (get h.oa.lct_err)
+;;
+
+(* frozen cycles: no auto-advance or push; SNAP_D holds, so the push follows the thaw *)
+let test_freeze_direct () =
+  let h = make (rx_cfg (v5 ~ser:2 ())) in
+  set h.i.rx_ok_s 1;
+  host_ctl h 0b001;
+  set h.i.lvl 0b10;
+  cycle h;
+  check_int "tap 0" 1 (get h.ob.tap);
+  set h.i.frz 1;
+  for _ = 1 to 3 do
+    cycle h;
+    check_int "frozen: no push" 0 (get h.ob.rx_we)
+  done;
+  set h.i.frz 0;
+  cycle h;
+  check_int "push after the thaw" 1 (get h.ob.rx_we);
+  check_int "pushed bit" 1 (get h.ob.rx_bit);
+  let h = make (tx_cfg (v5 ~ser:1 ())) in
+  set h.i.tx_ok_s 1;
+  set h.i.tx_bit_s 1;
+  set h.i.frz 1;
+  stage h 0xA;
+  host_ctl h 0b001;
+  check_int "frozen start: no advance" 0 (get h.ob.auto_adv);
+  check_int "frozen start commits STAGED" 0xA (get h.oa.committed)
+;;
+
+(* HAS_LCT = 0 (lines 2, 3): LCT_EN is ignored and the stream bits go out unchanged *)
+let test_no_lct () =
+  let h = make ~has_lct:false ~tab:usb_tx (tx_cfg (v5 ~ser:1 ~lct_en:1 ())) in
+  let commits, adv = run_tx h ~sel:0 ~bits:[ 1; 1; 1; 1; 1; 1; 1; 1 ] ~cycles:36 in
+  check_list "plain bits" [ 1; 1; 1; 1; 1; 1; 1; 1; 0; 0 ] commits;
+  check_int "auto-advances" 8 adv;
+  check_int "no LCTERR" 0 (get h.oa.lct_err)
+;;
+
 (* the directed scenarios, replayed against the reference model *)
 let test_directed_vs_model () =
   let cfg = { Cfg.zero with Cfg.inc = 3; mod_ = 10; t0 = 2; t1 = 5; t2 = 8; snap = 3; pins = 0x10 } in
   let start = { Model.idle with Model.h_ctl_we = true; h_d = 1 } in
   ignore (lockstep ~ctx:"accumulator" cfg (start :: List.init 30 ~f:(fun k -> { Model.idle with Model.lvl = k land 3 })) : h)
+;;
+
+(* Even after subtracting MOD, the 17-bit sum can exceed 0xffff. *)
+let test_phase_word_wrap () =
+  let cfg = { Cfg.zero with Cfg.inc = 3; mod_ = 1; t0 = off; t1 = off; t2 = off } in
+  let low = { Model.idle with h_ph_we = 1; h_d = 0xff } in
+  let high = { low with h_ph_we = 2 } in
+  let start = { Model.idle with h_ctl_we = true; h_d = 1 } in
+  let h = lockstep ~ctx:"16-bit phase wrap" cfg [ low; high; start; Model.idle ] in
+  check_int "0xffff + 3 - 1 wraps to 1" 1 (get h.oa.ph)
 ;;
 
 (* -------------------------------------------------------------------------------- random co-simulation *)
@@ -718,6 +1207,7 @@ let random_cfg st : Cfg.t =
   let word () = Random.State.bits st lor (Random.State.bits st lsl 30) land 0xFFFFFFFF in
   let md = if r 8 = 0 then r 0x10000 else 1 + r 24 in
   let near () = if r 10 = 0 then r 0x10000 else r (md + 3) in
+  let md2 = if r 8 = 0 then r 0x10000 else 1 + r 24 in
   { inc = (if r 10 = 0 then r 0x10000 else r (md + 2))
   ; mod_ = md
   ; t0 = near ()
@@ -733,6 +1223,8 @@ let random_cfg st : Cfg.t =
   ; lut0 = word ()
   ; lut1 = word ()
   ; hold = r 256
+  ; mod2 = md2
+  ; v5 = r 256
   }
 ;;
 
@@ -745,10 +1237,19 @@ let random_inputs st ~cycles =
     and fall = !prev land lnot lvl in
     prev := lvl;
     let h_d = r 256 in
+    (* streams mostly ready and not at the end *)
+    let tx_ok_s = if r 6 = 0 then r 4 else 3 in
+    let tx_end_s = if r 8 = 0 then r 4 else 0 in
+    let tx_bit_s = r 4 in
+    let rx_ok_s = if r 6 = 0 then r 4 else 3 in
     { Model.frz = r 10 = 0
     ; lvl
     ; rise
     ; fall
+    ; tx_ok_s
+    ; tx_end_s
+    ; tx_bit_s
+    ; rx_ok_s
     ; ctl = (if r 25 = 0 then Some (r 8) else None)
     ; sym = (if r 5 = 0 then Some (r 4, r 16) else None)
     ; h_ph_we = (if r 40 = 0 then r 4 else 0)
@@ -759,13 +1260,17 @@ let random_inputs st ~cycles =
 ;;
 
 let test_random_cosim () =
-  for seed = 1 to 40 do
+  (* seeds 1..40 with the line-coding table, 41..56 without; every fourth seed has v5 = 0 *)
+  for seed = 1 to 56 do
     let st = Random.State.make [| seed |] in
+    let has_lct = seed <= 40 in
     let cfg = random_cfg st in
+    let cfg = if seed % 4 = 0 then { cfg with Cfg.v5 = 0 } else cfg in
+    let tab = Array.init 16 ~f:(fun _ -> Random.State.int st 256) in
     let inputs = random_inputs st ~cycles:1500 in
     (* start the line early so most cycles exercise the running path *)
     let inputs = { Model.idle with Model.h_ctl_we = true; h_d = 0b111 } :: inputs in
-    ignore (lockstep ~ctx:(Printf.sprintf "seed %d" seed) cfg inputs : h)
+    ignore (lockstep ~ctx:(Printf.sprintf "seed %d" seed) ~has_lct ~tab cfg inputs : h)
   done
 ;;
 
@@ -783,8 +1288,24 @@ let () =
         ; Alcotest.test_case "frz invariance" `Quick test_frz
         ; Alcotest.test_case "write precedence" `Quick test_precedence
         ] )
+    ; ( "v5"
+      , [ Alcotest.test_case "TMMASK" `Quick test_tmmask
+        ; Alcotest.test_case "MOD2 selection by symbol bit" `Quick test_mod2_select
+        ; Alcotest.test_case "MOD2 and FIRED at a start" `Quick test_mod2_fired_at_start
+        ; Alcotest.test_case "direct TX" `Quick test_direct_tx
+        ; Alcotest.test_case "direct RX" `Quick test_direct_rx
+        ; Alcotest.test_case "duplex" `Quick test_duplex
+        ; Alcotest.test_case "LCT USB TX, six ones and trailing stuff" `Quick test_lct_usb_tx
+        ; Alcotest.test_case "LCT USB RX, LCTERR and W1C" `Quick test_lct_usb_rx_lcterr
+        ; Alcotest.test_case "LCTERR set wins over clear" `Quick test_lcterr_set_wins
+        ; Alcotest.test_case "LCT CAN TX, chained stuffing" `Quick test_lct_can_tx
+        ; Alcotest.test_case "LCT CAN RX destuffing" `Quick test_lct_can_rx
+        ; Alcotest.test_case "freeze of the direct paths" `Quick test_freeze_direct
+        ; Alcotest.test_case "line without a table (HAS_LCT = 0)" `Quick test_no_lct
+        ] )
     ; ( "model"
       , [ Alcotest.test_case "directed replay vs line.py port" `Quick test_directed_vs_model
+        ; Alcotest.test_case "16-bit phase wrap" `Quick test_phase_word_wrap
         ; Alcotest.test_case "random co-simulation vs line.py port" `Slow test_random_cosim
         ] )
     ]

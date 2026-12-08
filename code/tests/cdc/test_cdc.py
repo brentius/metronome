@@ -22,6 +22,7 @@ Environment
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -63,8 +64,12 @@ def test_structural_audit(evidence):
     assert any("rst_n reaches exactly 2 pins" in line for line in sec["RSTN_FANOUT"]), report.text()
     assert any("s1 -> s2" in line for line in sec["SYNC_CHAIN"]), report.text()
     # the async clears of the configuration latches are fed by the synchronised reset, not by rst_n
-    assert any("md2_cfg_cells.rst_s: 2112x async_clear cfg_dlhrq_beh" in line for line in sec["RESET_NETS"]), \
-        report.text()
+    latch_counts = [
+        int(match[1])
+        for line in sec["RESET_NETS"]
+        if (match := re.search(r"\bmd2_cfg_cells\b.*\.rst_s: (\d+)x async_clear cfg_dlhrq_beh\b", line))
+    ]
+    assert sum(latch_counts) == 2468, report.text()
     assert any("no combinational path" in line for line in sec["NO_RAW_COMB_PATH"]), report.text()
 
 

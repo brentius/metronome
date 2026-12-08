@@ -47,7 +47,7 @@ MEMORY_TYPES = {"$mem_v2", "$mem", "$memrd", "$memwr_v2"}
 # Every non-reset storage site in the elaborated design, keyed by (module basename, src attribute).  The reason is
 # the argument for why the power-up value cannot be observed after reset + program load.  A new site fails the test.
 CLASSIFICATION = {
-    ("md2_core", "src/md2_core.v:199.5-218.8"): (
+    ("md2_core", "src/md2_core.v:200.5-220.8"): (
         "harmless", "ir (64-bit instruction register): overwritten by the same fetch that sets xv, and only consumed "
         "while xv=1; reset clears xv, and the first dispatched instruction comes from a completed fetch."),
     ("SRAM_1P_behavioral_bm_bist", "test/sram_model/RM_IHPSG13_1P_core_behavioral_bm_bist.v:86.1-96.4"): (
@@ -169,13 +169,30 @@ def declared_regs(path: Path) -> dict[str, set[str]]:
                 if n:
                     regs.add(n)
             body = body[end:]
-        for d in re.finditer(r"\breg\b([^;()]*);", body):
-            for item in d.group(1).split(","):
-                n = _decl_name("reg " + item)
-                if n:
-                    regs.add(n)
+        # A reg declared inside a named block (e.g. md2_line's `if (HAS_LCT) begin : g_lct`) is a Yosys netname
+        # `g_lct.lct_st`, so record it with its enclosing block labels.  Unnamed begin/end only keep the stack
+        # balanced.  Generate-for indices (`g_x[3].r`) are stripped by `_scope_key` before lookup.
+        scope: list[str | None] = []
+        for d in re.finditer(r"\bbegin\b(?:\s*:\s*(\w+))?|\bend\b(?:\s*:\s*\w+)?|\breg\b([^;()]*);", body):
+            tok = d.group(0)
+            if tok.startswith("begin"):
+                scope.append(d.group(1))
+            elif tok.startswith("end"):
+                if scope:
+                    scope.pop()
+            else:
+                prefix = "".join(f"{s}." for s in scope if s)
+                for item in d.group(2).split(","):
+                    n = _decl_name("reg " + item)
+                    if n:
+                        regs.add(prefix + n)
         out[name] = regs
     return out
+
+
+def _scope_key(netname: str) -> str:
+    """Netname with generate-for indices removed: `g_x[3].r` -> `g_x.r`, matching `declared_regs` scope names."""
+    return re.sub(r"\[\d+\](?=\.)", "", netname)
 
 
 def _module_sources(j: dict) -> dict[str, Path]:
@@ -337,7 +354,8 @@ def storage_paths(j: dict) -> tuple[list[str], list[str]]:
                 continue
             q = cell["connections"].get("Q") or []
             for b in q:
-                hit = {n for n in bybit.get(b, []) if n in declared and _all_storage(module, n, qbits)}
+                hit = {n for n in bybit.get(b, [])
+                       if _scope_key(n) in declared and _all_storage(module, n, qbits)}
                 if hit:
                     names.update(hit)
                 else:

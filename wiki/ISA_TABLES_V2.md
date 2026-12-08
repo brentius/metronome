@@ -303,16 +303,17 @@ Jump modes (on `jcond`): `next`=0, `always`=1, `if`=2, `ifnot`=3. Move guards (o
 | `HOST.OUT` | `HOST.OUT` |
 | `CW` | `CW.AL`, `CW.AH`, `CW.D` |
 
-## Latch configuration inventory (2112 bits)
+## Latch configuration inventory (2468 bits)
 
 | Block | Instances | Fields (bits) | Bits |
 |---|---|---|---|
-| line | 4 | INC 16, MOD 16, T0 16, T1 16, T2 16, PRE 16, WLO 16, WHI 16, WEN 1, EDGE 6, FOLLOW 1, T0EDGE 6, T0SRC 1, SNAP 2, PINA 4, PINB 4, LUT0 32, LUT1 32, HOLD 8 | 900 |
+| line | 4 | INC 16, MOD 16, T0 16, T1 16, T2 16, PRE 16, WLO 16, WHI 16, WEN 1, EDGE 6, FOLLOW 1, T0EDGE 6, T0SRC 1, SNAP 2, PINA 4, PINB 4, LUT0 32, LUT1 32, HOLD 8, TMMASK 1, MOD2 16, MOD2_SEL 2, SER_MODE 2, STR_SEL 1, LCT_EN 1, LCT_MODE 2 | 1000 |
 | thread | 6 | CORE 1, LINE 2, TRIG 5, W0C 6, W1C 6, W0H 8, W1H 8 | 216 |
 | out | 14 | LINE 2, BOUND 1, LIVE 2, SEL 6, LUT 32 | 602 |
 | oe | 8 | OE 32 | 256 |
 | lfsr | 2 | POLY 32 | 64 |
 | stream | 2 | MODE 1, MSB 1, START 11, LEN 12, MARK 12 | 74 |
+| lct | 2 | TAB 128 | 256 |
 
 ## Pins
 
@@ -352,12 +353,14 @@ Program bytes: `0x0000 + core*0x800 + 8*word + byte` (write-only). Data RAM: `0x
 | 0x0C | `WLO` | 2 | W | window low |
 | 0x0E | `WHI` | 2 | W | window high |
 | 0x10 | `EDGE` | 1 | W | bits 3:0 pin, 5:4 polarity (0 none, 1 rise, 2 fall, 3 both), bit 6 WEN, bit 7 FOLLOW |
-| 0x11 | `T0EDGE` | 1 | W | bits 3:0 pin, 5:4 polarity, bit 6 T0SRC (tap 0 from this edge) |
+| 0x11 | `T0EDGE` | 1 | W | bits 3:0 pin, 5:4 polarity, bit 6 T0SRC (tap 0 from this edge), bit 7 TMMASK (v5: TAPMISS suppressed) |
 | 0x12 | `PINS` | 1 | W | bits 3:0 PINA, bits 7:4 PINB |
 | 0x13 | `SNAP` | 1 | W | bits 1:0 snapshot point: 0..2 tap k, 3 the boundary |
 | 0x14 | `LUT0` | 4 | W | input table 0, index {REM, B1, A2, A1, A0} |
 | 0x18 | `LUT1` | 4 | W | input table 1, same index |
 | 0x1C | `HOLD` | 1 | W | bits 3:0 HPIN, bit 4 HLVL, bits 6:5 HTAP (3 disables), bit 7 HEN |
+| 0x1D | `MOD2` | 2 | W | v5 second phase modulus (used while MOD2_SEL selects a set COMMITTED bit) |
+| 0x1F | `V5` | 1 | W | v5: bits 1:0 MOD2_SEL (0 off, 1/2/3 COMMITTED bit 0/1/3), bits 3:2 SER_MODE (0 off, 1 TX, 2 RX, 3 duplex), bit 4 STR_SEL, bit 5 LCT_EN (lines 0, 1), bits 7:6 LCT_MODE (0 TX, 1 TX diff-in, 2 RX, 3 RX diff-in) |
 
 ### THREAD (0x2080 + 0x08 x k, k = 0..5)
 
@@ -383,6 +386,12 @@ Program bytes: `0x0000 + core*0x800 + 8*word + byte` (write-only). Data RAM: `0x
 | 0x01 | `START` | 2 | W | byte address, bits 10:0 |
 | 0x03 | `LEN` | 2 | W | length in bytes, bits 11:0, 0..2048 |
 | 0x05 | `MARK` | 2 | W | byte position for MARK, bits 11:0 |
+
+### LCT (0x20E0 + 0x10 x k, k = 0..1)
+
+| Offset | Register | Bytes | Access | Layout |
+|---|---|---|---|---|
+| 0x00 | `TAB` | 16 | W | v5 line-coding table, entry {state[2:0], d}; entry bits 2:0 next state, 3 out0, 4 out1, 5 hold, 7:6 q_op (TX) or bit 6 push_raw, bit 7 error (RX) |
 
 ### OUT (0x2100 + 0x10 x k, k = 0..13)
 
@@ -415,7 +424,7 @@ Program bytes: `0x0000 + core*0x800 + 8*word + byte` (write-only). Data RAM: `0x
 | 0x02 | `CTL` | 1 | RW | bit 0 RUN, 1 ARM, 2 REN; read also bit 3 SYNC, bits 6:4 FIRED, bit 7 HELD |
 | 0x03 | `SYM` | 1 | R | bits 3:0 STAGED, bits 7:4 COMMITTED |
 | 0x04 | `INS` | 1 | R | bits 4:0 {REM, SN}, bits 6:5 IN |
-| 0x05 | `STAT` | 1 | W1C | bit 0 TAPMISS |
+| 0x05 | `STAT` | 1 | W1C | bit 0 TAPMISS, bit 1 LCTERR (v5) |
 
 ### TRT (0x2440 + 0x02 x k, k = 0..5)
 

@@ -5,13 +5,11 @@
     python run_equiv.py --proxy          gate = proxy/md2_line_hc_proxy.v (hand transcription of
                                          lib/md2_line.ml, Hardcaml naming style; not Hardcaml output)
 
-Options: --eqy (also run eqy -f md2_line.eqy), --eqy-negative (EQY on gold vs the first mutant, which
-must fail), --log-dir DIR (copy logs), --yosys/--eqy-bin PATH,
---jobs N (parallel partitions for the no-make fallback below).
+Options: --eqy (also run eqy -f md2_line.eqy), --eqy-negative (require a counterexample for the
+first mutant), --log-dir DIR (copy logs), --yosys/--eqy-bin PATH, --jobs N (parallel partitions).
 
-EQY dispatches its partitions with `make`. Where `make` is missing (native Windows), the fallback
-runs each partition's generated strategies/*/sby/run.sh with bash and reads its status file, which is
-what the generated strategies.mk would do.
+All formal checks use HAS_LCT=1. Where `make` is missing (native Windows), EQY generates the
+partitions in setup mode and the runner invokes SBY directly on each generated proof configuration.
 
 Steps, all from this directory (code/hardcaml/equiv):
   1. build/md2_line_hc.v <- the gate;
@@ -38,12 +36,16 @@ BUILD = HERE / "build"
 
 # (name, exact text in src/md2_line.v, replacement): each is a real behavioural change
 MUTANTS = [
-    ("tapmiss_clear_bit", "tapmiss <= miss_ev | (tapmiss & ~(h_stat_we & h_d[0]));",
-     "tapmiss <= miss_ev | (tapmiss & ~(h_stat_we & h_d[1]));"),
+    ("ignore_tmmask", "tapmiss_ev = miss_ev & ~c_tmmask;", "tapmiss_ev = miss_ev;"),
+    ("lcterr_clear_wins", "err <= (rx_act & lct_rx & step_e[7]) | (err & ~(h_stat_we & h_d[1]));",
+     "err <= ((rx_act & lct_rx & step_e[7]) | err) & ~(h_stat_we & h_d[1]);"),
+    ("tapmiss_clear_bit", "tapmiss <= tapmiss_ev | (tapmiss & ~(h_stat_we & h_d[0]));",
+     "tapmiss <= tapmiss_ev | (tapmiss & ~(h_stat_we & h_d[1]));"),
     ("inwin_wrap_and", "((ph >= c_wlo) || (ph <= c_whi))", "((ph >= c_wlo) && (ph <= c_whi))"),
     ("move_over_host_run", "wire        run_f = h_ctl_we ? h_d[0] : run_c;",
      "wire        run_f = ctl_we ? ctl_d[0] : (h_ctl_we ? h_d[0] : run_c);"),
-    ("no_d28_start_commit", "if (beat | starting) committed <= staged_n;", "if (beat) committed <= staged_n;"),
+    ("no_d28_start_commit", "if (starting)  committed <= comm_start;",
+     "if (starting)  committed <= committed;"),
     ("held_ignores_frz", "if (!frz) held <= hold;", "held <= hold;"),
     ("follower_sync_kept_on_wrap", "sp <= beat ? 1'b1 : (wrap ? 1'b0 : sp);", "sp <= beat ? 1'b1 : sp;"),
 ]
@@ -53,6 +55,14 @@ def rename_module(text: str, new: str) -> str:
     out, n = re.subn(r"\bmodule\s+md2_line\b", f"module {new}", text, count=1)
     assert n == 1, "module md2_line not found"
     return out
+
+
+def make_gate(text: str) -> str:
+    """Give the self and EQY mutant gates the LCT configuration of the emitted twin."""
+    gate = rename_module(text, "md2_line_hc")
+    gate, n = re.subn(r"(\bparameter\s+integer\s+HAS_LCT\s*=\s*)0\b", r"\g<1>1", gate)
+    assert n == 1, "expected exactly one HAS_LCT parameter with default 0"
+    return gate
 
 
 def run(cmd, log: Path) -> tuple[int, str]:
@@ -70,26 +80,34 @@ def summary(out: str) -> str:
     return " | ".join(dict.fromkeys(keep))[:400]
 
 
-def eqy_without_make(work: Path, jobs: int, log: Path) -> tuple[bool, str]:
-    """Run every partition target of EQY's strategies.mk (bash run.sh per partition)."""
-    from concurrent.futures import ThreadPoolExecutor
-    mk = (work / "strategies.mk").read_text(encoding="utf-8")
-    dirs = re.findall(r'cd (strategies/[^;"]+/sby); source run.sh', mk)
-    bash = shutil.which("bash") or "bash"
+def eqy_targets(work: Path) -> list[Path]:
+    targets = work / "summary_targets.list"
+    if not targets.exists():
+        return []
+    return [work / line for line in targets.read_text(encoding="utf-8").splitlines() if line]
 
-    def one(d):
-        p = subprocess.run([bash, "-c", f"cd {d}; source run.sh"], cwd=work, capture_output=True, text=True)
-        st = (work / d / "status").read_text().strip() if (work / d / "status").exists() else "ERROR"
-        return d, st, (p.stdout + p.stderr).strip()
+
+def read_status(path: Path) -> str:
+    fields = path.read_text(encoding="utf-8").split() if path.exists() else []
+    return fields[0] if fields else "ERROR"
+
+
+def eqy_without_make(targets: list[Path], jobs: int, log: Path) -> list[str]:
+    """Run the single SBY strategy specified by md2_line.eqy for each EQY partition."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    def one(target: Path) -> tuple[str, str]:
+        strategy = target.parent
+        partition = strategy.parent.name
+        config = f"{partition}.sby"
+        process = subprocess.run(["sby", "-f", config], cwd=strategy, capture_output=True, text=True)
+        status = read_status(strategy / partition / "status") if process.returncode == 0 else "ERROR"
+        return status, f"{status:8s} {partition}\n{process.stdout}{process.stderr}"
 
     with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
-        res = list(ex.map(one, dirs))
-    bad = [r for r in res if r[1] != "PASS"]
-    lines = [f"{st:8s} {d}  {msg.splitlines()[0] if msg else ''}" for d, st, msg in res]
-    tail = (f"* Successfully proved designs equivalent ({len(res)} partitions)" if res and not bad
-            else f"* {len(bad)} of {len(res)} partitions not proven")
-    log.write_text("\n".join(lines + [tail]) + "\n", encoding="utf-8")
-    return bool(res) and not bad, tail
+        results = list(ex.map(one, targets))
+    log.write_text("\n".join(details for _, details in results), encoding="utf-8")
+    return [status for status, _ in results]
 
 
 def main():
@@ -100,7 +118,7 @@ def main():
     g.add_argument("--proxy", action="store_true")
     ap.add_argument("--eqy", action="store_true")
     ap.add_argument("--eqy-negative", action="store_true",
-                    help="also run EQY with the first mutant as the gate; it must not be proven")
+                    help="also run EQY with the first mutant as the gate; require a counterexample")
     ap.add_argument("--log-dir", type=Path)
     ap.add_argument("--yosys", default="yosys")
     ap.add_argument("--eqy-bin", default="eqy")
@@ -110,7 +128,7 @@ def main():
     BUILD.mkdir(exist_ok=True)
     gold = GOLD.read_text(encoding="utf-8")
     if a.self:
-        gate_text, what = rename_module(gold, "md2_line_hc"), "self (src/md2_line.v renamed)"
+        gate_text, what = make_gate(gold), "self (src/md2_line.v renamed, HAS_LCT=1)"
     elif a.proxy:
         gate_text, what = (HERE / "proxy" / "md2_line_hc_proxy.v").read_text(encoding="utf-8"), "proxy"
     else:
@@ -139,38 +157,54 @@ def main():
         rc, out = run([a.yosys, "-q", "-l", str(log.relative_to(HERE)), "-s", "check_mutant.ys"],
                       BUILD / f"mutant_{name}.stdout")
         text = log.read_text(encoding="utf-8")
-        rejected = rc != 0 and "unproven" in text.lower()
+        rejected = rc != 0 and re.search(r"ERROR: Found \d+ unproven \$equiv cells?", text) is not None
         print(f"[{'PASS' if rejected else 'FAIL'}] mutant {name} rejected: yosys exit {rc}; {summary(text)}")
         ok &= rejected
         logs.append(log)
 
     def eqy(tag):
-        """Run EQY on the current build/md2_line_hc.v; returns (proved, description)."""
-        work = HERE / "md2_line"
-        if work.exists():
-            shutil.rmtree(work)
-        rc, out = run([a.eqy_bin, "-j", str(a.jobs), "-f", "md2_line.eqy"], BUILD / f"eqy{tag}.log")
-        status = (work / "status").read_text().strip() if (work / "status").exists() else "?"
-        proved = rc == 0 and status.startswith("PASS")
-        how = "eqy"
-        logs.append(BUILD / f"eqy{tag}.log")
-        if not proved and shutil.which("make") is None and (work / "strategies.mk").exists():
-            proved, out = eqy_without_make(work, a.jobs, BUILD / f"eqy{tag}_partitions.log")
-            status, how = ("PASS" if proved else "FAIL"), "eqy partitions via bash (no make)"
-            logs.append(BUILD / f"eqy{tag}_partitions.log")
-        return proved, f"{how}: exit {rc}, status {status!r}; {summary(out)}"
+        """Return the equivalence verdict and diagnostic for the current gate."""
+        work = HERE / f"md2_line{tag}"
+        setup = shutil.which("make") is None
+        cmd = [a.eqy_bin, "-j", str(a.jobs), "-f", "-d", work.name]
+        if setup:
+            cmd.append("--setup")
+        log = BUILD / f"eqy{tag}.log"
+        rc, out = run([*cmd, "md2_line.eqy"], log)
+        logs.append(log)
+        status = read_status(work / "status")
+        if setup and rc == 0:
+            partitions_log = BUILD / f"eqy{tag}_partitions.log"
+            statuses = eqy_without_make(eqy_targets(work), a.jobs, partitions_log)
+            logs.append(partitions_log)
+            detail = f"{statuses.count('PASS')}/{len(statuses)} partitions proved"
+            if statuses and all(s == "PASS" for s in statuses):
+                return "PASS", f"EQY setup + SBY: {detail}"
+            if "FAIL" in statuses and set(statuses) <= {"PASS", "FAIL"}:
+                return "FAIL", f"EQY setup + SBY: {detail}, {statuses.count('FAIL')} counterexample(s)"
+            return "ERROR", f"EQY setup + SBY: {detail}, results {sorted(set(statuses))}"
+        verdict = "ERROR"
+        if rc == 0 and status == "PASS":
+            verdict = "PASS"
+        elif status == "FAIL":
+            statuses = {read_status(target) for target in eqy_targets(work)}
+            if "FAIL" in statuses and statuses <= {"PASS", "FAIL"}:
+                verdict = "FAIL"
+        return verdict, f"EQY exit {rc}, status {status}; {summary(out)}"
 
     if a.eqy:
-        proved, desc = eqy("")
+        verdict, desc = eqy("")
+        proved = verdict == "PASS"
         print(f"[{'PASS' if proved else 'FAIL'}] EQY gold == gate: {desc}")
         ok &= proved
 
     if a.eqy_negative:
         name, old, new = MUTANTS[0]
-        (BUILD / "md2_line_hc.v").write_text(rename_module(gold.replace(old, new), "md2_line_hc"), encoding="utf-8")
-        proved, desc = eqy("_negative")
-        print(f"[{'PASS' if not proved else 'FAIL'}] EQY rejects gold vs mutant {name}: {desc}")
-        ok &= not proved
+        (BUILD / "md2_line_hc.v").write_text(make_gate(gold.replace(old, new)), encoding="utf-8")
+        verdict, desc = eqy("_negative")
+        rejected = verdict == "FAIL"
+        print(f"[{'PASS' if rejected else 'FAIL'}] EQY rejects gold vs mutant {name}: {desc}")
+        ok &= rejected
         (BUILD / "md2_line_hc.v").write_text(gate_text, encoding="utf-8")
 
     if a.log_dir:

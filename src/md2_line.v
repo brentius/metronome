@@ -6,7 +6,8 @@
 `timescale 1ns/1ps
 `default_nettype none
 module md2_line #(
-    parameter integer CFGW = 256                 // 8 * HS_LINE
+    parameter integer CFGW = 256,                // 8 * HS_LINE
+    parameter integer HAS_LCT = 0                // v5: lines 0 and 1 have a line-coding table
 ) (
     input  wire            clk,
     input  wire            rst_n,                // synchronous (rst_q)
@@ -15,6 +16,17 @@ module md2_line #(
     input  wire [15:0]     lvl,                  // synchronised pin levels P0..P12 (bits 13..15 are 0)
     input  wire [15:0]     rise,
     input  wire [15:0]     fall,
+    // v5: stream status from cycle-t state, independent of this cycle's requests
+    input  wire [1:0]      tx_ok_s,
+    input  wire [1:0]      tx_end_s,
+    input  wire [1:0]      tx_bit_s,
+    input  wire [1:0]      rx_ok_s,
+    input  wire [127:0]    lct_tab,
+    output wire            auto_adv,
+    output wire            tx_sel,
+    output wire            rx_we,
+    output wire            rx_bit,
+    output wire            rx_sel,
     // moves (winning write of the line's groups)
     input  wire            ctl_we,               // Lk.CTL
     input  wire [2:0]      ctl_d,
@@ -41,6 +53,7 @@ module md2_line #(
     output reg  [3:0]      staged,
     output reg  [3:0]      committed,
     output reg             tapmiss,
+    output wire            lct_err,
     output wire [1:0]      seg,
     output wire            pina,                 // PIN[PINA], PIN[PINB]
     output wire            pinb,
@@ -68,11 +81,13 @@ module md2_line #(
     wire [31:0] c_lut0 = cfg[8*HO_LINE_LUT0 +: 32];
     wire [31:0] c_lut1 = cfg[8*HO_LINE_LUT1 +: 32];
     wire [7:0]  c_hold = cfg[8*HO_LINE_HOLD +: 8];
+    wire [15:0] c_mod2 = cfg[8*HO_LINE_MOD2 +: 16];
+    wire [7:0]  c_v5   = cfg[8*HO_LINE_V5 +: 8];
     wire        c_wen    = c_edge[6];
     wire        c_follow = c_edge[7];
     wire        c_t0src  = c_t0e[6];
-    // bits of the window that are not this line's configuration, and T0EDGE bit 7, are unused
-    wire        _unused_cfg = &{1'b0, cfg, c_t0e[7]};
+    wire        c_tmmask = c_t0e[7];
+    wire        _unused_cfg = &{1'b0, cfg};
     wire [3:0]  c_hpin   = c_hold[3:0];
     wire        c_hlvl   = c_hold[4];
     wire [1:0]  c_htap   = c_hold[6:5];
@@ -94,6 +109,16 @@ module md2_line #(
         end
     endfunction
 
+    // v5: select the modulus from a committed symbol (D53).
+    function mod2_selected;
+        input [1:0] sel;
+        input [2:0] sym_310;
+        begin
+            mod2_selected = ((sel == 2'd1) & sym_310[0]) | ((sel == 2'd2) & sym_310[1]) |
+                            ((sel == 2'd3) & sym_310[2]);
+        end
+    endfunction
+
     // ---------------------------------------------------------------- beat generator (3.2)
     wire        edg   = esel(c_edge[3:0], c_edge[5:4], rise, fall) & ~frz;
     wire        e0    = esel(c_t0e[3:0], c_t0e[5:4], rise, fall) & ~frz;
@@ -102,8 +127,9 @@ module md2_line #(
     wire        start  = edg & arm & ~run;
     wire        accept = edg & run & ren & (~c_wen | inwin);
     wire [16:0] n      = {1'b0, ph} + {1'b0, c_inc};
-    wire        over   = (n >= {1'b0, c_mod});
-    wire [16:0] nxw    = n - {1'b0, c_mod};
+    wire [15:0] eff_mod = mod2_selected(c_v5[1:0], {committed[3], committed[1:0]}) ? c_mod2 : c_mod;
+    wire        over   = (n >= {1'b0, eff_mod});
+    wire [16:0] nxw    = n - {1'b0, eff_mod};
     wire [15:0] nx     = over ? nxw[15:0] : n[15:0];
     wire        _unused_nx = nxw[16];
 
@@ -122,10 +148,7 @@ module md2_line #(
     assign tk[0] = c_t0;
     assign tk[1] = c_t1;
     assign tk[2] = c_t2;
-    wire [2:0] tlt;                                   // Tk < MOD
-    assign tlt[0] = (c_t0 < c_mod);
-    assign tlt[1] = (c_t1 < c_mod);
-    assign tlt[2] = (c_t2 < c_mod);
+    wire [2:0] tlt = {c_t2 < eff_mod, c_t1 < eff_mod, c_t0 < eff_mod};
 
     // hold (3.2a): stall while tap HTAP would be crossed and the pin does not read HLVL
     wire [15:0] th     = (c_htap == 2'd0) ? c_t0 : ((c_htap == 2'd1) ? c_t1 : c_t2);
@@ -160,6 +183,7 @@ module md2_line #(
     // an edge-sourced tap 0 does not count as missed in the starting beat (FIRST, D28)
     wire [2:0] miss_ok    = {2'b11, ~(c_t0src & first)};
     wire       miss_ev    = beat & |(en_k & ~fired & ~cur_k & miss_ok);
+    wire       tapmiss_ev = miss_ev & ~c_tmmask;
     wire [2:0] fired_next = beat ? next_k : (fired | cur_k);
     assign seg = {1'b0, fired[0]} + {1'b0, fired[1]} + {1'b0, fired[2]};
 
@@ -189,7 +213,7 @@ module md2_line #(
     assign cap    = {rem, sn};
     assign in_sym = {c_lut1[cap], c_lut0[cap]};
 
-    // ---------------------------------------------------------------- next state
+    // ---------------------------------------------------------------- next state and direct stream paths (D54, D55)
     reg sc;
     wire       starting;
     wire [15:0] ph_c  = (start | accept) ? c_pre : (adv ? nx : ph);
@@ -211,10 +235,96 @@ module md2_line #(
         end
     end
 
+    reg         snap_d;
+    wire        ser_tx = c_v5[2];
+    wire        ser_rx = c_v5[3];
+    assign tx_sel = c_v5[4];
+    assign rx_sel = tx_sel ^ (ser_tx & ser_rx);
+    wire        tx_ok  = tx_ok_s[tx_sel] & ~frz;
+    wire        tx_end = tx_end_s[tx_sel];
+    wire        tx_bit = tx_bit_s[tx_sel] & tx_ok;
+    wire        rx_act = ser_rx & snap_d & rx_ok_s[rx_sel] & ~frz;
+    wire        lct_tx, lct_rx, hold_start, hold_step, raw_rx, out0_step;
+    wire [1:0]  sym_start, sym_step;
+    wire        tx_start = ser_tx & tx_ok & ~tx_end;
+    // A hold entry can emit a final stuff bit or biphase half even after the stream reaches END.
+    wire        tx_beat = ser_tx & tx_ok & (~tx_end | (lct_tx & hold_step));
+
+    function tx_level;
+        input [1:0] q_op;
+        input       out0, q, bit_in;
+        begin
+            case (q_op)
+                2'd0: tx_level = out0;
+                2'd1: tx_level = q ^ out0;
+                2'd2: tx_level = bit_in;
+                default: tx_level = ~q;
+            endcase
+        end
+    endfunction
+
+    generate
+        if (HAS_LCT != 0) begin : g_lct
+            reg [2:0] lct_st;
+            reg       lct_q, err;
+            assign lct_tx = c_v5[5] & ~c_v5[7];
+            assign lct_rx = c_v5[5] & c_v5[7];
+            // Beat TX and snapshot RX share the full lookup. Starts only read the state-zero entries.
+            wire step_in = c_v5[7] ? in_sym[0] : tx_bit;
+            wire step_d  = c_v5[6] ? (step_in == lct_q) : step_in;
+            wire start_d = c_v5[6] ? (tx_bit == staged_n[0]) : tx_bit;
+            wire [7:0] step_e  = lct_tab[8*{lct_st, step_d} +: 8];
+            wire [7:0] start_e = start_d ? lct_tab[15:8] : lct_tab[7:0];
+            wire       q_step  = tx_level(step_e[7:6], step_e[3], lct_q, tx_bit);
+            wire       q_start = tx_level(start_e[7:6], start_e[3], staged_n[0], tx_bit);
+            assign hold_start = start_e[5];
+            assign hold_step  = step_e[5];
+            assign raw_rx     = step_e[6];
+            assign out0_step  = step_e[3];
+            assign sym_start  = {start_e[4], q_start};
+            assign sym_step   = {step_e[4], q_step};
+            assign lct_err    = err;
+
+            always @(posedge clk) begin
+                if (!rst_n) begin
+                    lct_st <= 3'd0;
+                    lct_q <= 1'b0;
+                    err <= 1'b0;
+                end else begin
+                    if (starting) begin
+                        lct_st <= (tx_start & lct_tx) ? start_e[2:0] : 3'd0;
+                        lct_q  <= (tx_start & lct_tx) ? q_start : staged_n[0];
+                    end else if (beat & tx_beat & lct_tx) begin
+                        lct_st <= step_e[2:0];
+                        lct_q  <= q_step;
+                    end else if (rx_act & lct_rx) begin
+                        lct_st <= step_e[2:0];
+                        lct_q  <= in_sym[0];
+                    end
+                    err <= (rx_act & lct_rx & step_e[7]) | (err & ~(h_stat_we & h_d[1]));
+                end
+            end
+        end else begin : g_no_lct
+            assign {lct_tx, lct_rx, hold_start, hold_step, raw_rx, out0_step, lct_err, sym_start, sym_step} = 11'd0;
+            wire _unused_lct = &{1'b0, lct_tab, c_v5[7:5]};
+        end
+    endgenerate
+
+    assign auto_adv = (starting & tx_start & ~(lct_tx & hold_start)) |
+                      (beat & tx_beat & ~(lct_tx & hold_step) & ~tx_end);
+    assign rx_we  = rx_act & ~(lct_rx & hold_step);
+    assign rx_bit = (lct_rx & ~raw_rx) ? out0_step : in_sym[0];
+    wire [3:0] comm_direct = {staged_n[3:1], tx_bit};
+    wire [3:0] comm_start = !tx_start ? staged_n : lct_tx ? {staged_n[3:2], sym_start} : comm_direct;
+    wire [3:0] comm_beat  = !tx_beat  ? staged_n : lct_tx ? {staged_n[3:2], sym_step}  : comm_direct;
+    wire [15:0] start_mod = mod2_selected(c_v5[1:0], {comm_start[3], comm_start[1:0]}) ? c_mod2 : c_mod;
+    wire [2:0] start_tlt = {c_t2 < start_mod, c_t1 < start_mod, c_t0 < start_mod};
+
     always @(posedge clk) begin
         if (!rst_n) begin
             ph <= 16'd0; run <= 1'b0; arm <= 1'b0; ren <= 1'b0; sc <= 1'b0; sp <= 1'b0; fired <= 3'd0;
             held <= 1'b0; first <= 1'b0; w <= 4'd0; sn <= 4'd0; rem <= 1'b0; staged <= 4'd0; committed <= 4'd0; tapmiss <= 1'b0;
+            snap_d <= 1'b0;
         end else begin
             if (!frz) held <= hold;
             ph   <= ph_f;
@@ -228,12 +338,14 @@ module md2_line #(
                 sp <= beat ? sc : sp;
                 sc <= accept ? 1'b1 : (beat ? 1'b0 : sc);
             end
-            fired <= starting ? start_bits(ph_f, {c_t2, c_t1, c_t0}, tlt, c_t0src) : fired_next;
+            fired <= starting ? start_bits(ph_f, {c_t2, c_t1, c_t0}, start_tlt, c_t0src) : fired_next;
             first <= starting | (first & ~beat);
             staged <= staged_n;
-            if (beat | starting) committed <= staged_n;     // a boundary or a line start commits (3.6)
-            tapmiss <= miss_ev | (tapmiss & ~(h_stat_we & h_d[0]));
+            if (starting)  committed <= comm_start;
+            else if (beat) committed <= comm_beat;
+            tapmiss <= tapmiss_ev | (tapmiss & ~(h_stat_we & h_d[0]));
             w <= w_next;
+            if (!frz) snap_d <= snap;
             if (snap) begin
                 sn  <= w_next;
                 rem <= in_sym[1];

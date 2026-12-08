@@ -122,8 +122,20 @@ module tt_um_brentius_metronome (
     wire w_srt = h_wr & in_srt;
     wire w_dbg = h_wr & in_dbg;
 
+    // v5 (D51): local copies of the cycle freeze bit. All 11 copies share D and reset, so they are
+    // equal in every cycle; each drives one load group to bound the Q fanout of the die-crossing net.
+    wire frz_c0, frz_c1;    // g_core[0] / g_core[1]
+    wire frz_th;            // thread event and doorbell gating (g_thr)
+    wire frz_units;         // core-write (CW) config/debug write unit
+    wire frz_ctl;           // top control: flp, invp, db hold, frzd
+    wire [NL-1:0] frz_l;
+    wire frz_mem;
+    wire frz_out;
+    wire frz = frz_ctl;
+    wire [1:0] frz_cv = {frz_c1, frz_c0};
+    wire [3:0] frz_irv = {frz_units, frz_c1, frz_th, frz_c0}; // v5: {core1 hi, lo, core0 hi, lo}
+
     // ---------------------------------------------------------------- configuration latches
-    reg frz;
     // A single write stage feeds the line-local banks and the remaining host banks.
     wire [8*CFG_BYTES-1:0] cfg;
     wire cfg_we1;
@@ -136,13 +148,13 @@ module tt_um_brentius_metronome (
     wire cfg_host_now = h_wr & in_cfg & cfg_address_is_live(ha);
     wire cw_is_cfg = cfg_address_is_live(cw_pending_addr);
     wire cfg_issue, cfg_core_issue;
-    wire cw_drain = cw_pending & ~frz & (~cw_is_cfg | cfg_core_issue);
+    wire cw_drain = cw_pending & ~frz_units & (~cw_is_cfg | cfg_core_issue);
     wire [8:0] cfg_issue_addr;
     wire [7:0] cfg_issue_data;
     md2_cfg_arb u_cfg_arb (
         .clk(clk), .rst_s(rst_q), .previous_write(cfg_we1),
         .host_valid(cfg_host_now), .host_addr(a_cfg[8:0]), .host_data(h_wd),
-        .core_valid(cw_pending & ~frz & cw_is_cfg), .core_addr(cw_pending_addr[8:0]),
+        .core_valid(cw_pending & ~frz_units & cw_is_cfg), .core_addr(cw_pending_addr[8:0]),
         .core_data(cw_pending_data), .core_issue(cfg_core_issue),
         .bank_write(cfg_issue), .bank_addr(cfg_issue_addr), .bank_data(cfg_issue_data)
     );
@@ -151,9 +163,19 @@ module tt_um_brentius_metronome (
         .wdata(cfg_issue_data),
         .we1(cfg_we1), .addr1(cfg_addr1), .data1(cfg_data1)
     );
-    md2_cfg_cells #(.BYTES(CFG_BYTES), .MASK(CFG_MASK)) u_cfg (
+    localparam integer CFG_MID_BASE = HAI_THREAD_BASE - CFG_LO_I;
+    localparam integer CFG_OUT_BASE = HAI_OUT_BASE - CFG_LO_I;
+    localparam integer CFG_MID_BYTES = CFG_OUT_BASE - CFG_MID_BASE;
+    localparam integer CFG_OUT_BYTES = CFG_BYTES - CFG_OUT_BASE;
+    md2_cfg_cells #(.BYTES(CFG_MID_BYTES), .MASK(CFG_MASK[8*CFG_MID_BASE +: 8*CFG_MID_BYTES]),
+                    .BASE(CFG_MID_BASE)) u_cfg_mid (
         .clk(clk), .rst_s(rst_q), .we1(cfg_we1), .addr1(cfg_addr1), .data1(cfg_data1),
-        .q(cfg)
+        .q(cfg[8*CFG_MID_BASE +: 8*CFG_MID_BYTES])
+    );
+    md2_cfg_cells #(.BYTES(CFG_OUT_BYTES), .MASK(CFG_MASK[8*CFG_OUT_BASE +: 8*CFG_OUT_BYTES]),
+                    .BASE(CFG_OUT_BASE)) u_cfg_out (
+        .clk(clk), .rst_s(rst_q), .we1(cfg_we1), .addr1(cfg_addr1), .data1(cfg_data1),
+        .q(cfg[8*CFG_OUT_BASE +: 8*CFG_OUT_BYTES])
     );
 
     // ---------------------------------------------------------------- global state declared ahead
@@ -169,7 +191,7 @@ module tt_um_brentius_metronome (
     reg  [NOE-1:0] o_oe;
     reg  [31:0] misr;
     reg  [18:0] dc;
-    wire        cev = cen & ~replay & ~frz & |((rise[12:0] | fall[12:0]) & emask);
+    wire        cev = cen & ~replay & ~frz_mem & |((rise[12:0] | fall[12:0]) & emask);
     wire [NL-1:0]   l_beat, l_run, l_sp, l_held, l_tapmiss, l_pina, l_pinb, l_parise, l_pafall;
     wire [3*NL-1:0] l_tap, l_fired;
     wire [2*NL-1:0] l_in, l_seg;
@@ -177,6 +199,7 @@ module tt_um_brentius_metronome (
     wire [4*NL-1:0] l_staged, l_comm;
     wire [16*NL-1:0] l_ph;
     wire [NL-1:0]   l_arm, l_ren;
+    wire [NL-1:0]   l_lcterr, l_auto_adv, l_tx_sel, l_rx_we, l_rx_bit, l_rx_sel;
     wire [NT-1:0]   t_en, t_ready, t_running, t_armed, t_late, t_ovr, t_core;
     wire [8*NT-1:0] t_pc, t_w0h, t_w1h;
     wire [6*NT-1:0] t_w0c, t_w1c;
@@ -195,7 +218,7 @@ module tt_um_brentius_metronome (
     wire [47:0] c_dat;
     wire [63:0] pm_rd [0:1];
     wire [63:0]  guards;
-    wire [19:0]  g_line;
+    wire [19:0]  line_guards;
     wire [511:0] srcs;
     wire [7:0]   pm_be = 8'd1 << a_prg[2:0];
 
@@ -214,11 +237,11 @@ module tt_um_brentius_metronome (
     generate
         for (k = 0; k < MD_N_CORES; k = k + 1) begin : g_core
             md2_core #(.C(k), .NT(NT)) u_core (
-                .clk(clk), .rst_n(rst_q), .run_g(run_g), .frz(frz), .rdata(pm_rd[k]), .fetch_en(fen[k]),
+                .clk(clk), .rst_n(rst_q), .run_g(run_g), .frz(frz_cv[k]), .frz_ir(frz_irv[2*k +: 2]), .rdata(pm_rd[k]), .fetch_en(fen[k]),
                 .fetch_addr(fadr[8*k +: 8]),
                 .t_ready(t_ready), .t_core(t_core), .t_line(t_line), .t_pc(t_pc),
                 .t_w0c(t_w0c), .t_w1c(t_w1c), .t_w0h(t_w0h), .t_w1h(t_w1h),
-                .guards(guards), .g_line(g_line), .srcs(srcs), .l_in(l_in), .l_cap(l_cap),
+                .guards(guards), .g_line(line_guards), .srcs(srcs), .l_in(l_in), .l_cap(l_cap),
                 .pause_o(pse[k]), .npc_o(npc[8*k +: 8]), .disp_o(dsp[k]), .disp_e(disp_e[3*k +: 3]),
                 .xt_o(xt[3*k +: 3]), .xl_o(xl[2*k +: 2]),
                 .mv_en(c_en[3*k +: 3]), .mv_src(c_src[18*k +: 18]), .mv_dst(c_dst[18*k +: 18]),
@@ -435,11 +458,13 @@ module tt_um_brentius_metronome (
 
     // data RAM, pointer, streams
     wire [1:0]  s_req, s_we, s_gnt, s_bit, s_end, s_mark, s_bb, s_starved, s_word;
+    wire [1:0]  s_is_tx, s_is_rx;
+    wire [1:0]  s_rx_ok = s_is_rx & ~s_end;
     wire [1:0] s_replay_valid;
     wire [63:0] s_replay_word;
     wire [19:0] replay_tick = {1'b0, dc} + 20'd1;
     wire [19:0] replay_interval = {1'b0, s_replay_word[31:13]};
-    wire replay_apply = replay & ~frz & s_replay_valid[0] & (replay_tick >= replay_interval);
+    wire replay_apply = replay & ~frz_mem & s_replay_valid[0] & (replay_tick >= replay_interval);
     wire replay_late = replay_apply & (replay_tick > replay_interval);
     wire [63:0] s_ww;
     wire [21:0] s_addr;
@@ -458,8 +483,23 @@ module tt_um_brentius_metronome (
             localparam integer SB = HAI_STREAM_BASE - CFG_LO_I + HS_STREAM * k;
             wire [7:0]  mode = cfg[8*(SB + HO_STREAM_MODE) +: 8];
             wire _unused_s = &{1'b0, w[14:8], w[7:2], mode[7:2]};
+            wire       mv_adv = `OPG(DG_SK[5*k +: 5], D_SADV[6*k +: 6]);
+            wire       mv_rx  = `OPG(DG_SK[5*k +: 5], D_SRX[6*k +: 6]);
+            wire [NL-1:0] tx_req, rx_req;
+            genvar j;
+            for (j = 0; j < NL; j = j + 1) begin : g_req
+                assign tx_req[j] = l_auto_adv[j] & (l_tx_sel[j] == (k != 0));
+                assign rx_req[j] = l_rx_we[j] & (l_rx_sel[j] == (k != 0));
+            end
+            reg rx_line_bit;
+            integer l;
+            always @* begin
+                rx_line_bit = 1'b0;
+                for (l = NL-1; l >= 0; l = l - 1)
+                    if (rx_req[l]) rx_line_bit = l_rx_bit[l];
+            end
             md2_stream #(.CAP(k == 0 ? 1 : 0)) u (
-                .clk(clk), .rst_n(rst_q), .frz(frz), .frzd(frzd),
+                .clk(clk), .rst_n(rst_q), .frz(frz_mem), .frzd(frzd),
                 .cap_en(cen & ~replay), .cap_push(cev), .cap_rec({dc, lvl[12:0]}),
                 .replay_en(replay), .replay_apply(replay_apply), .replay_late(replay_late),
                 .replay_valid(s_replay_valid[k]), .replay_word(s_replay_word[32*k +: 32]),
@@ -467,11 +507,11 @@ module tt_um_brentius_metronome (
                 .cfg_start(cfg[8*(SB + HO_STREAM_START) +: 11]),
                 .cfg_len(cfg[8*(SB + HO_STREAM_LEN) +: 12]),
                 .cfg_mark(cfg[8*(SB + HO_STREAM_MARK) +: 12]),
-                .adv(`OPG(DG_SK[5*k +: 5], D_SADV[6*k +: 6])),
-                .rx_we(`OPG(DG_SK[5*k +: 5], D_SRX[6*k +: 6])), .rx_bit(w[0]),
+                .adv(mv_adv | (|tx_req)), .rx_we(mv_rx | (|rx_req)), .rx_bit(mv_rx ? w[0] : rx_line_bit),
                 .rewind((mctl & w[0]) | (hctl & h_wd[0])), .flush((mctl & w[1]) | (hctl & h_wd[1])),
                 .clr_starved(hctl & h_wd[7]),
                 .bit_out(s_bit[k]), .byte_out(s_byte[8*k +: 8]), .g_end(s_end[k]), .g_mark(s_mark[k]),
+                .is_tx(s_is_tx[k]), .is_rx(s_is_rx[k]),
                 .g_byte(s_bb[k]), .starved(s_starved[k]), .pos(s_pos[12*k +: 12]), .bidx(s_bidx[3*k +: 3]),
                 .req(s_req[k]), .req_we(s_we[k]), .req_addr(s_addr[11*k +: 11]), .req_wdata(s_wd[8*k +: 8]),
                 .req_word(s_word[k]), .req_wword(s_ww[32*k +: 32]),
@@ -489,7 +529,7 @@ module tt_um_brentius_metronome (
     wire [3:0] dm_be;
     wire [31:0] dm_wd;
     md2_mem u_mem (
-        .clk(clk), .rst_n(rst_q), .frz(frz), .frzd(frzd),
+        .clk(clk), .rst_n(rst_q), .frz(frz_mem), .frzd(frzd),
         .s_req(s_req), .s_we(s_we), .s_addr(s_addr), .s_wd(s_wd), .s_gnt(s_gnt),
         .s0_word(s_word[0]), .s0_wword(s_ww[31:0]),
         .p_we(w_p0[14]), .p_sel(p_sel), .p_d(w_p0[7:0]), .p_rdy(p_rdy), .p_dat(p_dat), .p_haz(p_haz),
@@ -501,8 +541,22 @@ module tt_um_brentius_metronome (
 
     // ---------------------------------------------------------------- lines
     generate
+        for (k = 0; k < NL; k = k + 1) begin : g_line
+            localparam integer LB = HAI_LINE_BASE - CFG_LO_I + HS_LINE * k;
+            md2_cfg_cells #(.BYTES(HS_LINE), .MASK(CFG_MASK[8*LB +: 8*HS_LINE]), .BASE(LB)) u_cfg_line (
+                .clk(clk), .rst_s(rst_q), .we1(cfg_we1), .addr1(cfg_addr1), .data1(cfg_data1),
+                .q(cfg[8*LB +: 8*HS_LINE])
+            );
+        end
         for (k = 0; k < NL; k = k + 1) begin : g_ln
             localparam integer LB = HAI_LINE_BASE - CFG_LO_I + HS_LINE * k;
+            wire [127:0] lct_tab;
+            if (k < 2) begin : g_lct_tab
+                localparam integer LCTB = HAI_LCT_BASE - CFG_LO_I + HS_LCT * k;
+                assign lct_tab = cfg[8*LCTB +: 128];
+            end else begin : g_no_lct_tab
+                assign lct_tab = 128'd0;
+            end
             wire [14:0] wc = `PICKG(DG_LCTL[5*k +: 5]);
             wire [5:0]  sh;
             genvar j;
@@ -513,19 +567,22 @@ module tt_um_brentius_metronome (
             wire _unused_s = &{1'b0, ws[7:4], wc[13:3]};
             wire [1:0]  sop = (ws[13:8] == D_L_SYM) ? 2'd0 : ((ws[13:8] == D_L_DBIT) ? 2'd1 : 2'd2);
             wire        hl  = w_lrt & (i_lrt == k);
-            md2_line #(.CFGW(8 * HS_LINE)) u (
-                .clk(clk), .rst_n(rst_q), .frz(frz), .cfg(cfg[8*LB +: 8*HS_LINE]), .lvl(lvl), .rise(rise),
+            md2_line #(.CFGW(8 * HS_LINE), .HAS_LCT(k < 2 ? 1 : 0)) u (
+                .clk(clk), .rst_n(rst_q), .frz(frz_l[k]), .cfg(cfg[8*LB +: 8*HS_LINE]), .lvl(lvl), .rise(rise),
                 .fall(fall),
+                .tx_ok_s(s_is_tx), .tx_end_s(s_end), .tx_bit_s(s_bit), .rx_ok_s(s_rx_ok), .lct_tab(lct_tab),
+                .auto_adv(l_auto_adv[k]), .tx_sel(l_tx_sel[k]), .rx_we(l_rx_we[k]),
+                .rx_bit(l_rx_bit[k]), .rx_sel(l_rx_sel[k]),
                 .ctl_we(wc[14]), .ctl_d(wc[2:0]), .sym_we(ws[14]), .sym_op(sop), .sym_d(ws[3:0]),
                 .h_ph_we({hl & (o_lrt == HO_LRT_PHASE + 1), hl & (o_lrt == HO_LRT_PHASE)}),
                 .h_ctl_we(hl & (o_lrt == HO_LRT_CTL)), .h_stat_we(hl & (o_lrt == HO_LRT_STAT)), .h_d(h_wd),
                 .beat(l_beat[k]), .tap(l_tap[3*k +: 3]), .in_sym(l_in[2*k +: 2]), .cap(l_cap[5*k +: 5]),
                 .sp(l_sp[k]), .ph(l_ph[16*k +: 16]), .run(l_run[k]), .arm(l_arm[k]), .ren(l_ren[k]),
                 .fired(l_fired[3*k +: 3]), .held(l_held[k]), .staged(l_staged[4*k +: 4]),
-                .committed(l_comm[4*k +: 4]), .tapmiss(l_tapmiss[k]), .seg(l_seg[2*k +: 2]),
+                .committed(l_comm[4*k +: 4]), .tapmiss(l_tapmiss[k]), .lct_err(l_lcterr[k]), .seg(l_seg[2*k +: 2]),
                 .pina(l_pina[k]), .pinb(l_pinb[k]), .pina_rise(l_parise[k]), .pina_fall(l_pafall[k])
             );
-            assign g_line[5*k +: 5] = {l_pinb[k], l_pina[k], l_sp[k], l_in[2*k +: 2]};
+            assign line_guards[5*k +: 5] = {l_pinb[k], l_pina[k], l_sp[k], l_in[2*k +: 2]};
         end
     endgenerate
 
@@ -573,7 +630,7 @@ module tt_um_brentius_metronome (
                                                    grp[2] == DG_T_STOP, grp[1] == DG_T_STOP, grp[0] == DG_T_STOP};
             wire       ht = w_trt & (i_trt == k);
             md2_thread u (
-                .clk(clk), .rst_n(rst_q), .ev(ev & ~frz), .db(db[k] & ~frz), .disp(disp), .pause(pause),
+                .clk(clk), .rst_n(rst_q), .ev(ev & ~frz_th), .db(db[k] & ~frz_th), .disp(disp), .pause(pause),
                 .npc((pse[1] & c1) ? npc[15:8] : npc[7:0]), .stop(|stop_mv), .late_set(|sym_mv & ~t_armed[k]),
                 .line_beat(l_beat[ln]),
                 .h_pc_we(ht & (o_trt == HO_TRT_PC)), .h_stat_we(ht & (o_trt == HO_TRT_STAT)), .h_d(h_wd),
@@ -673,11 +730,33 @@ module tt_um_brentius_metronome (
     localparam [31:0] MISR_POLY = 32'h04C11DB7;     // machine.MISR_POLY
     wire memhaz_ev  = p_haz | (|rd_pd & ~p_rdy);
     wire err = conflict | memhaz | cw_overrun | (|t_late) | (|t_ovr) | (|l_tapmiss) | (|s_starved);
+    wire frz_next = d_wr_dbg ? (h_wd[0] & ~h_wd[1]) : freeze;
+    // Preserve the instances through flattening so synthesis retains separate flops.
+    (* keep = "true", keep_hierarchy = "yes" *)
+    md2_freeze_ff u_frz_c0 (.clk(clk), .rst_n(rst_q), .d(frz_next), .q(frz_c0));
+    (* keep = "true", keep_hierarchy = "yes" *)
+    md2_freeze_ff u_frz_c1 (.clk(clk), .rst_n(rst_q), .d(frz_next), .q(frz_c1));
+    (* keep = "true", keep_hierarchy = "yes" *)
+    md2_freeze_ff u_frz_th (.clk(clk), .rst_n(rst_q), .d(frz_next), .q(frz_th));
+    (* keep = "true", keep_hierarchy = "yes" *)
+    md2_freeze_ff u_frz_units (.clk(clk), .rst_n(rst_q), .d(frz_next), .q(frz_units));
+    (* keep = "true", keep_hierarchy = "yes" *)
+    md2_freeze_ff u_frz_ctl (.clk(clk), .rst_n(rst_q), .d(frz_next), .q(frz_ctl));
+    (* keep = "true", keep_hierarchy = "yes" *)
+    md2_freeze_ff u_frz_mem (.clk(clk), .rst_n(rst_q), .d(frz_next), .q(frz_mem));
+    (* keep = "true", keep_hierarchy = "yes" *)
+    md2_freeze_ff u_frz_out (.clk(clk), .rst_n(rst_q), .d(frz_next), .q(frz_out));
+    generate
+        for (k = 0; k < NL; k = k + 1) begin : g_frz_line
+            (* keep = "true", keep_hierarchy = "yes" *)
+            md2_freeze_ff u_frz (.clk(clk), .rst_n(rst_q), .d(frz_next), .q(frz_l[k]));
+        end
+    endgenerate
     always @(posedge clk) begin
         if (!rst_q) begin
             run_g <= 1'b0; conflict <= 1'b0; memhaz <= 1'b0; irq <= 1'b0; irqen <= 2'd0; db <= {NT{1'b0}};
             fl <= 16'd0; flp <= 16'd0; inb <= 8'd0; outb <= 8'd0; inv <= 1'b0; invp <= 1'b0; outv <= 1'b0;
-            freeze <= 1'b0; frz <= 1'b0; frzd <= 1'b0; men <= 1'b0; cen <= 1'b0; misr <= 32'd0; emask <= 13'd0;
+            freeze <= 1'b0; frzd <= 1'b0; men <= 1'b0; cen <= 1'b0; misr <= 32'd0; emask <= 13'd0;
             cw_overrun <= 1'b0;
             replay <= 1'b0; rlv <= 13'd0; rlv_prev <= 13'd0;
             dc <= 19'd0;
@@ -697,22 +776,21 @@ module tt_um_brentius_metronome (
             if (c_wr_irqen) irqen <= h_wd[1:0];
             db <= (c_wr_db ? h_wd[NT-1:0] : {NT{1'b0}}) | (frz ? db : {NT{1'b0}});   // held while frozen
             // v3 freeze and step (SPEC v2 12.3)
-            frzd <= frz;
-            if (d_wr_dbg) begin freeze <= h_wd[0]; frz <= h_wd[0] & ~h_wd[1]; end
-            else          frz <= freeze;
+            frzd <= frz_ctl;
+            if (d_wr_dbg) freeze <= h_wd[0];
             // v3 execution digest (12.2): D = {OEN[7:0], OUT[13:0]}, the pin registers in this cycle
             if (d_wr_mctl) men <= h_wd[0];
             if (d_wr_mctl & h_wd[1]) misr <= 32'd0;
-            else if (men & ~frz)     misr <= {misr[30:0], 1'b0} ^ (misr[31] ? MISR_POLY : 32'd0) ^ {10'd0, o_oe, o_out};
+            else if (men & ~frz_out) misr <= {misr[30:0], 1'b0} ^ (misr[31] ? MISR_POLY : 32'd0) ^ {10'd0, o_oe, o_out};
             // Edge capture and replay (12.4, 13.2). A host write wins to the same byte.
             if (d_wr_ectl) {replay, cen} <= h_ectl ? h_wd[1:0] : cw_pending_data[1:0];
             if (d_wr_em0)  emask[7:0]  <= h_em0 ? h_wd : cw_pending_data;
             if (d_wr_em1)  emask[12:8] <= h_em1 ? h_wd[4:0] : cw_pending_data[4:0];
-            if (!frz) rlv_prev <= rlv;
+            if (!frz_mem) rlv_prev <= rlv;
             rlv[7:0] <= d_wr_rlv0 ? (h_rlv0 ? h_wd : cw_pending_data) : replay_levels[7:0];
             rlv[12:8] <= d_wr_rlv1 ? (h_rlv1 ? h_wd[4:0] : cw_pending_data[4:0]) : replay_levels[12:8];
             if (d_wr_ectl) dc <= 19'd0;                         // any ECTL write restarts DC (12.4)
-            else if (!frz) begin
+            else if (!frz_mem) begin
                 if (replay_apply | (~replay & ~cen)) dc <= 19'd0;
                 else if (cev)               dc <= 19'd1;
                 else if (dc != 19'h7FFFF)   dc <= dc + 19'd1;
@@ -746,7 +824,7 @@ module tt_um_brentius_metronome (
                 HO_LRT_CTL:       rd_val = {l_held[li], l_fired[3*li +: 3], l_sp[li], l_ren[li], l_arm[li], l_run[li]};
                 HO_LRT_SYM:       rd_val = {l_comm[4*li +: 4], l_staged[4*li +: 4]};
                 HO_LRT_INS:       rd_val = {1'b0, l_in[2*li +: 2], l_cap[5*li +: 5]};
-                HO_LRT_STAT:      rd_val = {7'd0, l_tapmiss[li]};
+                HO_LRT_STAT:      rd_val = {6'd0, l_lcterr[li], l_tapmiss[li]};
                 default:          rd_val = 8'd0;
             endcase
         end else if (in_trt) begin
@@ -803,13 +881,13 @@ module tt_um_brentius_metronome (
             wire [4:0]  idx  = obind[2] ? {l_seg[2*ln +: 2], b2, b1, cm[sel[1:0]]} : 5'd0;
             always @(posedge clk) begin
                 if (!rst_q)    o_out[k] <= 1'b0;
-                else if (!frz) o_out[k] <= lut[idx];
+                else if (!frz_out) o_out[k] <= lut[idx];
             end
             if (k < NOE) begin : g_oe
                 wire [31:0] oe = cfg[8*(OB + HO_OUT_OE) +: 32];
                 always @(posedge clk) begin
                     if (!rst_q)    o_oe[k] <= 1'b0;
-                    else if (!frz) o_oe[k] <= oe[idx];
+                    else if (!frz_out) o_oe[k] <= oe[idx];
                 end
             end
         end
@@ -824,6 +902,20 @@ module tt_um_brentius_metronome (
                      i_lrt[15:2], i_trt[15:3], i_srt[15:1], o_ctl, o_lrt, o_trt, o_srt, w_flags[7:4], w_hout[13:8],
                      o_dbg, s_word[1], s_ww[63:32], s_replay_valid[1], s_replay_word[63:32]};
 endmodule
+
+/* verilator lint_off DECLFILENAME */
+module md2_freeze_ff (
+    input  wire clk,
+    input  wire rst_n,
+    input  wire d,
+    output reg  q
+);
+    always @(posedge clk) begin
+        if (!rst_n) q <= 1'b0;
+        else        q <= d;
+    end
+endmodule
+/* verilator lint_on DECLFILENAME */
 `undef PICKG
 `undef HITG
 `undef OPG

@@ -2,9 +2,11 @@
 # run_equiv.py to build/md2_line_mutant.v) must NOT be proven equivalent to the gate. The run is
 # expected to fail at equiv_status -assert; run_equiv.py treats a pass as an error in the harness.
 read_verilog -I ../../../src build/md2_line_mutant.v
+chparam -set HAS_LCT 1 md2_line_mutant
 read_verilog -I ../../../src build/md2_line_hc.v
 proc
 opt_clean
+rename -unescape */w:g_lct.lct_st */w:g_lct.lct_q
 equiv_make md2_line_mutant md2_line_hc equiv
 hierarchy -top equiv
 equiv_simple -seq 5

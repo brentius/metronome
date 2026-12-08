@@ -29,6 +29,8 @@ N_COUNTERS = 3
 N_LFSRS = 2
 N_ACC_REGS = 4
 N_PTRS = 1           # raw data-RAM pointer, for tables
+N_LCT = 2            # v5 (D55): loadable line-coding tables, on lines 0 and 1 only
+LCT_ENTRIES = 16     # v5: 8 states x 2 inputs, one byte per entry
 N_FLAGS = 16
 PROG_WORDS = 256     # per core
 DATA_BYTES = 2048    # 512 x 32 SRAM (2 KB decided, V2_DESIGN 4.4)
@@ -240,12 +242,21 @@ LINE_CFG = {   # beat generator, edge sources, snapshot, pins, input tables
     "PINA": 4, "PINB": 4,
     "LUT0": 1 << LUT_IN_BITS, "LUT1": 1 << LUT_IN_BITS,
     "HOLD": 8,                      # hold: pin 4, level 1, tap 2, enable 1 (SPEC v2 3.2a, D27)
+    # v5 (BOTS/PLANS/V5_PLAN_20261207.md; every bit resets to 0 = v4 behaviour)
+    "TMMASK": 1,                    # T0EDGE bit 7: suppress TAPMISS (D52)
+    "MOD2": 16,                     # second phase modulus, selected by a committed symbol bit (D53)
+    "MOD2_SEL": 2,                  # V5 bits 1:0: 0 off, 1/2/3 use MOD2 while COMMITTED bit 0/1/3 is 1 (D53)
+    "SER_MODE": 2,                  # V5 bits 3:2: 0 off, 1 direct TX, 2 direct RX, 3 duplex (D54)
+    "STR_SEL": 1,                   # V5 bit 4: stream of the direct path (duplex: TX on it, RX on the other)
+    "LCT_EN": 1,                    # V5 bit 5: line-coding table enable (lines 0, 1 only; D55)
+    "LCT_MODE": 2,                  # V5 bits 7:6: 0 TX, 1 TX diff-in, 2 RX, 3 RX diff-in (D55)
 }
 THREAD_CFG = {"CORE": 1, "LINE": 2, "TRIG": 5, "W0C": 6, "W1C": 6, "W0H": 8, "W1H": 8}
 OUT_CFG = {"LINE": 2, "BOUND": 1, "LIVE": 2, "SEL": 3 * 2, "LUT": 1 << PIN_LUT_IN_BITS}   # LIVE: v3 (D38)
 OE_CFG = {"OE": 1 << PIN_LUT_IN_BITS}          # pins O0..O7 only
 LFSR_CFG = {"POLY": LFSR_WIDTH}
 STREAM_CFG = {"MODE": 1, "MSB": 1, "START": STREAM_ADDR_BITS, "LEN": STREAM_LEN_BITS, "MARK": STREAM_LEN_BITS}
+LCT_CFG = {"TAB": LCT_ENTRIES * 8}             # v5 (D55): 16 entries x 8 bits per table
 
 CONFIG_BLOCKS = {   # block -> (fields, instances)
     "line": (LINE_CFG, N_LINES),
@@ -254,6 +265,7 @@ CONFIG_BLOCKS = {   # block -> (fields, instances)
     "oe": (OE_CFG, N_OE_PINS),
     "lfsr": (LFSR_CFG, N_LFSRS),
     "stream": (STREAM_CFG, N_STREAMS),
+    "lct": (LCT_CFG, N_LCT),
 }
 CONFIG_BITS = {b: sum(f.values()) * n for b, (f, n) in CONFIG_BLOCKS.items()}
 CONFIG_BITS_TOTAL = sum(CONFIG_BITS.values())
@@ -281,6 +293,7 @@ HOST_MAP = {
     "THREAD_BASE": 0x2080,   # thread t configuration: + 0x08*t
     "LFSR_BASE": 0x20C0,     # LFSR k polynomial: + 0x08*k
     "STREAM_BASE": 0x20D0,   # stream k configuration: + 0x08*k
+    "LCT_BASE": 0x20E0,      # v5: line-coding table k (line k): + 0x10*k
     "OUT_BASE": 0x2100,      # output pin o configuration: + 0x10*o
     "CTRL_BASE": 0x2400,     # global control and status
     "LRT_BASE": 0x2410,      # line l runtime: + 0x08*l
@@ -288,8 +301,8 @@ HOST_MAP = {
     "SRT_BASE": 0x2450,      # stream k runtime: + 0x04*k
     "DBG_BASE": 0x2460,      # v3: freeze/step, execution digest, edge capture, debug readback (SPEC v2 12)
 }
-HOST_STRIDE = {"LINE": 0x20, "THREAD": 0x08, "LFSR": 0x08, "STREAM": 0x08, "OUT": 0x10, "LRT": 0x08, "TRT": 0x02,
-               "SRT": 0x04, "DBG": 0x20, "PROG_CORE": 0x800}
+HOST_STRIDE = {"LINE": 0x20, "THREAD": 0x08, "LFSR": 0x08, "STREAM": 0x08, "LCT": 0x10, "OUT": 0x10, "LRT": 0x08,
+               "TRT": 0x02, "SRT": 0x04, "DBG": 0x20, "PROG_CORE": 0x800}
 
 # offset: (name, bytes, access, layout)
 LINE_REGS = {
@@ -298,12 +311,17 @@ LINE_REGS = {
     0x0A: ("PRE", 2, "W", "phase loaded on start or accept"),
     0x0C: ("WLO", 2, "W", "window low"), 0x0E: ("WHI", 2, "W", "window high"),
     0x10: ("EDGE", 1, "W", "bits 3:0 pin, 5:4 polarity (0 none, 1 rise, 2 fall, 3 both), bit 6 WEN, bit 7 FOLLOW"),
-    0x11: ("T0EDGE", 1, "W", "bits 3:0 pin, 5:4 polarity, bit 6 T0SRC (tap 0 from this edge)"),
+    0x11: ("T0EDGE", 1, "W", "bits 3:0 pin, 5:4 polarity, bit 6 T0SRC (tap 0 from this edge), "
+                             "bit 7 TMMASK (v5: TAPMISS suppressed)"),
     0x12: ("PINS", 1, "W", "bits 3:0 PINA, bits 7:4 PINB"),
     0x13: ("SNAP", 1, "W", "bits 1:0 snapshot point: 0..2 tap k, 3 the boundary"),
     0x14: ("LUT0", 4, "W", "input table 0, index {REM, B1, A2, A1, A0}"),
     0x18: ("LUT1", 4, "W", "input table 1, same index"),
     0x1C: ("HOLD", 1, "W", "bits 3:0 HPIN, bit 4 HLVL, bits 6:5 HTAP (3 disables), bit 7 HEN"),
+    0x1D: ("MOD2", 2, "W", "v5 second phase modulus (used while MOD2_SEL selects a set COMMITTED bit)"),
+    0x1F: ("V5", 1, "W", "v5: bits 1:0 MOD2_SEL (0 off, 1/2/3 COMMITTED bit 0/1/3), bits 3:2 SER_MODE (0 off, "
+                         "1 TX, 2 RX, 3 duplex), bit 4 STR_SEL, bit 5 LCT_EN (lines 0, 1), bits 7:6 LCT_MODE "
+                         "(0 TX, 1 TX diff-in, 2 RX, 3 RX diff-in)"),
 }
 THREAD_REGS = {
     0x00: ("CFG", 1, "W", "bit 0 CORE, bits 2:1 LINE, bits 7:3 TRIG"),
@@ -313,6 +331,8 @@ THREAD_REGS = {
     0x04: ("W1H", 1, "W", "watcher 1 handler address"),
 }
 LFSR_REGS = {0x00: ("POLY", 4, "W", "polynomial, reflected form")}
+LCT_REGS = {0x00: ("TAB", 16, "W", "v5 line-coding table, entry {state[2:0], d}; entry bits 2:0 next state, 3 out0, "
+                                   "4 out1, 5 hold, 7:6 q_op (TX) or bit 6 push_raw, bit 7 error (RX)")}
 STREAM_REGS = {
     0x00: ("MODE", 1, "W", "bit 0 receive (0 transmit), bit 1 MSB first"),
     0x01: ("START", 2, "W", "byte address, bits 10:0"),
@@ -343,7 +363,7 @@ LRT_REGS = {
     0x02: ("CTL", 1, "RW", "bit 0 RUN, 1 ARM, 2 REN; read also bit 3 SYNC, bits 6:4 FIRED, bit 7 HELD"),
     0x03: ("SYM", 1, "R", "bits 3:0 STAGED, bits 7:4 COMMITTED"),
     0x04: ("INS", 1, "R", "bits 4:0 {REM, SN}, bits 6:5 IN"),
-    0x05: ("STAT", 1, "W1C", "bit 0 TAPMISS"),
+    0x05: ("STAT", 1, "W1C", "bit 0 TAPMISS, bit 1 LCTERR (v5)"),
 }
 TRT_REGS = {
     0x00: ("PC", 1, "RW", "program counter"),
@@ -374,6 +394,7 @@ HOST_BLOCKS = {   # block -> (base key, stride key or None, instances, registers
     "THREAD": ("THREAD_BASE", "THREAD", N_THREADS, THREAD_REGS),
     "LFSR": ("LFSR_BASE", "LFSR", N_LFSRS, LFSR_REGS),
     "STREAM": ("STREAM_BASE", "STREAM", N_STREAMS, STREAM_REGS),
+    "LCT": ("LCT_BASE", "LCT", N_LCT, LCT_REGS),
     "OUT": ("OUT_BASE", "OUT", N_OUT_PINS, OUT_REGS),
     "CTRL": ("CTRL_BASE", None, 1, CTRL_REGS),
     "LRT": ("LRT_BASE", "LRT", N_LINES, LRT_REGS),

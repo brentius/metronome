@@ -7,6 +7,7 @@ splitnets on
 
 [gold]
 read_verilog -I ../../../src ../../../src/md2_line.v
+chparam -set HAS_LCT 1 md2_line
 prep -top md2_line
 
 [gate]
@@ -14,16 +15,27 @@ read_verilog -I ../../../src build/md2_line_hc.v
 prep -top md2_line_hc
 rename md2_line_hc md2_line
 
+[script]
+rename -unescape */w:g_lct.lct_st */w:g_lct.lct_q
+
 # The c_* configuration fields (and tk[]) are only bit-slice aliases of the cfg input. Several name the
 # same bit (c_htap = c_hold[6:5], c_hpin = c_hold[3:0], ...); if EQY matches them it may cut one alias as
 # a free partition input on one side while the other side reads the other alias, and report a false
 # mismatch (observed on src/md2_line.v against itself: c_hold.5/.6, c_htap, th, h_tok). Keep them
-# unmatched so every partition reads cfg directly.
+# unmatched so every partition reads cfg directly. ser_* also aliases cfg. The scoped LCT
+# lookup wires alias common step outputs and lct_err. The commit candidates share bits with
+# staged_n and tx_bit, so keep their cones together. Match the outputs and normalized state.
 [match *]
 gold-nomatch c_*
 gate-nomatch c_*
 gold-nomatch tk*
 gate-nomatch tk*
+gold-nomatch ser_*
+gate-nomatch ser_*
+gold-nomatch /^g_lct\..*$/
+gate-nomatch /^g_lct\..*$/
+gold-nomatch comm_*
+gate-nomatch comm_*
 
 [strategy sby]
 use sby

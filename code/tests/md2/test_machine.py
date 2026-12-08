@@ -64,7 +64,7 @@ def test_config_inventory():
     # v1 held 1,460 configuration bits (V2_DESIGN 4.7). v2 doubles the pin and input tables, so the inventory is
     # larger; the bound below catches accidental growth beyond what the area ledger can absorb.
     assert m.CONFIG_BITS_TOTAL == sum(m.CONFIG_BITS.values())
-    assert 1460 < m.CONFIG_BITS_TOTAL <= 2200
+    assert 1460 < m.CONFIG_BITS_TOTAL <= 2500          # v5: 2,468 (D52-D55)
 
 
 def test_generated_files_current():

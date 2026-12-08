@@ -447,3 +447,78 @@ late:   apply && DC + 1 > WB.DC   ->  STARVED' = 1
 ```
 
 **Mirror property (checked by test):** if a capture starts with an `ECTL` write in cycle W and a replay with an `ECTL` write in W', with `RLV` = the pre-capture level of the masked pin, then the synchronised level in replay cycle W'+1+i equals the captured level in cycle W+1+i, for every i up to the last record. Edge intervals of at least 3 cycles never starve (measured on the model; 1-cycle intervals do starve). The initial level is `RLV`, not inferred from the records; a single masked pin is the supported case.
+
+## 14. v5 additions (draft 2026-12-08, branch `metronome-v5.0`)
+
+**Status.** Sections 14.1–14.6 are implemented in the cycle model (`sim/reference/metronome2/{line,chip,regs}.py`, the executable form) and in the RTL (`src/md2_line.v`, `src/md2_stream.v`, `src/project.v`). Twelve full-chip v5 scenarios (USB-FS, CAN, HDLC, BMC, NEC IR, direct TX/RX and duplex, TMMASK) and four audit counterexamples (14.7) pass Icarus RTL lockstep against the model with 0 pin mismatches (`data/processed/v5_demos_20261207/report.md`). No v5 gate-level, synthesis, timing or hardware evidence exists yet. Decisions D51–D55. Every new configuration bit and flop resets to 0, and with every v5 bit at 0 the machine is v4, cycle for cycle (sections 1 to 13). Unchanged: `VERSION = 2` (`CTRL.ID = 0xA2`), `CFG_LO = 0x2000`, `CFG_BYTES = 480`, every v4 address, ISA port, write group and SRAM size, `CTRL.ERRSUM` and the IRQ error term. Configuration latch bits grow from 2,112 to 2,468 (+25 per line × 4, + 2 × 128 LCT bits).
+
+v5 lets a line serialise or deserialise a stream with no core move per bit, and apply a small loadable state machine (the line-coding table, LCT) to the bit sequence: NRZI, bit stuffing and biphase become table contents, not fixed blocks.
+
+### 14.1 Register map delta
+
+| Where | Field | Bits | Meaning |
+|---|---|---|---|
+| `LINE.T0EDGE` (0x11) bit 7 | `TMMASK` | 1 | 1: the line never sets `TAPMISS` (D52) |
+| `LINE.MOD2` (0x1D..0x1E, LE) | `MOD2` | 16 | second phase modulus (D53) |
+| `LINE.V5` (0x1F) bits 1:0 | `MOD2_SEL` | 2 | 0 off; 1/2/3: `MOD2` while `COMMITTED` bit 0/1/3 is 1 |
+| `LINE.V5` bits 3:2 | `SER_MODE` | 2 | 0 off, 1 direct TX on `STR_SEL`, 2 direct RX on `STR_SEL`, 3 duplex: TX on `STR_SEL`, RX on `~STR_SEL` |
+| `LINE.V5` bit 4 | `STR_SEL` | 1 | 0 = S0, 1 = S1 |
+| `LINE.V5` bit 5 | `LCT_EN` | 1 | LCT enable; latched on all four lines, ignored on lines 2 and 3 (`HAS_LCT = l < 2`) |
+| `LINE.V5` bits 7:6 | `LCT_MODE` | 2 | 0 TX `d = tx_bit`; 1 TX `d = (tx_bit == q)`; 2 RX `d = rx`; 3 RX `d = (rx == q)` |
+| `LCT k` (0x20E0 + 0x10·k, k = 0, 1) | `TAB` | 128 | 16 entries indexed `{state[2:0], d}`, one byte each; table k serves line k |
+| `LRT.STAT` (0x2415 + 8·l) bit 1 | `LCTERR` | flop | set by an RX entry with bit 7; write 1 clears (a same-cycle set wins); not in `ERRSUM` or the IRQ |
+
+The LCT block fills the previously unused 0x20E0..0x20FF inside the configuration window, so the window, the bank address decode width and the `CFG_MASK` length are unchanged. Writing an LCT while its line has `RUN` or `ARM` breaks the 12.5 contract (recorded like a LINE write).
+
+LCT entry byte: bits 2:0 `next_st`, bit 3 `out0`, bit 4 `out1`, bit 5 `hold`, bits 7:6 `q_op` (TX). In RX the same byte reads bit 6 `push_raw` and bit 7 `err`.
+
+Notation below: cycle-t state; `staged_n` = `STAGED` after this cycle's symbol write; `starting` = `RUN` rises this cycle after host and move priority (`run_f & ~run`); `frz` = frozen cycle.
+
+### 14.2 TMMASK (D52)
+
+`tapmiss_ev = miss_ev & ~TMMASK`, where `miss_ev` is the 3.4 term. Nothing else changes.
+
+### 14.3 MOD2 (D53)
+
+`eff_mod = (MOD2_SEL==1 & COMMITTED[0]) | (MOD2_SEL==2 & COMMITTED[1]) | (MOD2_SEL==3 & COMMITTED[3]) ? MOD2 : MOD`, from cycle-t `COMMITTED`. `eff_mod` replaces `MOD` everywhere in the beat generator: `over = n >= eff_mod`, `nx = n - eff_mod`, tap enables `Tk < eff_mod` (taps, hold, `TAPMISS`). `PH` is 16 bits: `PH' = nx[15:0]` (14.7). On a start, `FIRED` uses `start_mod`, the modulus selected by the symbol the start commits (14.4): `FIRED[k] = !(k==0 & T0SRC) & Tk < start_mod & Tk <= ph_f`. `MOD2 = 0` behaves like `MOD = 0` in v4 (a boundary in every advancing cycle).
+
+### 14.4 Direct TX (D54) and LCT TX (D55)
+
+Bound stream `s = S[STR_SEL]` when `SER_MODE[0]`. From cycle-t stream state (no dependency on `adv`, so no combinational loop): `tx_ok = ~s.mode & ~s.cen & ~s.rpl & ~frz` (S1 has no `cen`/`rpl`), `tx_end = s.END`, `tx_bit = s.bit_out` (`tx & cv & ~end & cur[bsel]`). `lct_tx = HAS_LCT & LCT_EN & ~LCT_MODE[1]`.
+
+LCT TX step from an entry `E` and level `q`: `q_op` 0: `qn = out0`; 1: `qn = q ^ out0`; 2: `qn = tx_bit`; 3: `qn = ~q`; `lct_sym = {out1, qn}`. Input `d = LCT_MODE[0] ? (tx_bit == q) : tx_bit`.
+
+- **Start** (`starting`), `tx_start = SER_MODE[0] & tx_ok & ~tx_end`:
+  - `lct_tx`: `E = TAB[{3'b0, d(q = staged_n[0])}]`; `COMMITTED' = {staged_n[3:2], lct_sym}`; `lct_st' = next_st`, `lct_q' = qn`; `auto_adv = ~hold`.
+  - otherwise: `COMMITTED' = {staged_n[3:1], tx_bit}`; `auto_adv = 1`.
+  - not `tx_start`: `COMMITTED' = staged_n` (v4).
+  - Every start with no LCT TX action sets `lct_st' = 0`, `lct_q' = staged_n[0]`.
+- **Beat** (`beat`, `RUN` already 1; start and beat are exclusive): `E = TAB[{lct_st, d(q = lct_q)}]`, `tx_beat = SER_MODE[0] & tx_ok & (~tx_end | (lct_tx & E.hold))`.
+  - `tx_beat & lct_tx`: `COMMITTED' = {staged_n[3:2], lct_sym}`, `lct_st' = next_st`, `lct_q' = qn`, `auto_adv = ~E.hold & ~tx_end`. A `hold` entry at `tx_end` is a trailing beat (a final stuff bit, or the second half of a biphase bit): it commits but does not advance, so `STARVED` cannot fire.
+  - `tx_beat & ~lct_tx`: `COMMITTED' = {staged_n[3:1], tx_bit}`, `auto_adv = 1`.
+  - otherwise `COMMITTED' = staged_n` (v4). A beat on which a move or host write clears `RUN` still acts.
+- `auto_adv` is combinational in cycle t and ORed into the bound stream's `adv` in the same cycle, so the stream presents bit i+1 by the next beat (no added latency, no double consume). Several lines on one stream: OR.
+
+### 14.5 Direct RX (D54) and LCT RX (D55)
+
+RX stream `s = S[SER_MODE==3 ? ~STR_SEL : STR_SEL]` when `SER_MODE[1]`. New flop `snap_d' = snap` (holds while frozen; reset 0). In cycle t: `rx_act = SER_MODE[1] & snap_d & s.mode & ~s.cen & ~s.rpl & ~s.END & ~frz`, `rx_in = in_sym[0]` (= `LUT0[{REM, SN}]`, already the new snapshot). `lct_rx = HAS_LCT & LCT_EN & LCT_MODE[1]`.
+
+- `lct_rx`: `d = LCT_MODE[0] ? (rx_in == lct_q) : rx_in`, `E = TAB[{lct_st, d}]`; `rx_we = rx_act & ~E.hold`, `rx_bit = E[6] ? rx_in : E.out0`; if `rx_act`: `lct_st' = next_st`, `lct_q' = rx_in` (unless `starting`, which wins), and `E[7]` sets `LCTERR` (not gated by `starting`).
+- otherwise: `rx_we = rx_act`, `rx_bit = rx_in`.
+- Stream k's RX input: a winning `Sk.RX` move wins; otherwise the lowest-numbered line with `rx_we` for stream k.
+
+### 14.6 Freeze, reset, host
+
+- While frozen every direct path is off (`tx_ok` and `rx_act` are gated by `~frz`), `snap_d` holds, and no LCT update happens except the start initialisation: a host `LRT.CTL` start while frozen commits `staged_n` and sets `lct_st = 0`, `lct_q = staged_n[0]`.
+- Reset clears `lct_st`, `lct_q`, `LCTERR` and `snap_d`. LCT contents are configuration (reset 0).
+- `LRT.STAT` reads `{6'b0, LCTERR, TAPMISS}`; writing bit 1 clears `LCTERR` unless it is set in the same cycle.
+- A backdoor (instant) start in the model never engages the direct paths (model only, not cycle-accurate).
+
+### 14.7 Resolutions of edge cases (v5 audit, 2026-12-08)
+
+The v5 audit (Delegate 3C) found four places where the model differed from the RTL. The RTL behaviour is normative; the model was corrected to match. Each case has a model unit test (`code/tests/md2/test_v5_model.py::test_audit_*`) and a full-chip Icarus RTL lockstep scenario that reads the diverging state back over SPI (`code/tests/lockstep_v2/test_v5_features.py::test_v5_rtl_audit[...]`). Each test fails against the uncorrected model.
+
+1. **Configuration landing versus a same-cycle runtime write** (`cfg_pipe_host_start_race`). Configuration latches change on the clock edge (section 1, W+2). A byte that lands at the end of cycle t is therefore not seen by anything decided in t, including a start caused by a host `LRT.CTL` or `PHASE` write in t (start commit, `FIRED`, `start_mod`). The model now applies the landing byte after every runtime write of the cycle, frozen or not. Example: a `CW.D` making `T0 := 5` lands in the cycle of a host `RUN := 1` start with `PH = 0`: `FIRED = 001`, judged against `T0 = 0`.
+2. **16-bit phase wrap** (`mod2_zero_wrap_65536`). `PH' = nx[15:0]`. With `MOD2 = 0`, `PH = 0xFFFF`, `INC = 1`, the next phase is 0, not 0x10000; a following symbol with `MOD = 8` then holds for a full period of 8.
+3. **`SC` while frozen** (`frozen_follow_sc_clear`). `SC` is cleared in every cycle with `FOLLOW = 1`, including frozen cycles (3.3). Changing `FOLLOW` 0 → 1 → 0 during a freeze discards an accepted edge's `SC`, so the next wrap sets `SYNC = 0`.
+4. **Stream rewind clears `NV`** (`frozen_replay_rewind_nv_clear`). A rewind clears the replay spare slot `NV` (13.2) in every mode, frozen or not. After a frozen rewind, S0 in replay refetches both records (`POS = 8`).

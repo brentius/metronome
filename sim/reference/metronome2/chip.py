@@ -78,9 +78,37 @@ class LfsrCfg:
         self.decode()
 
 
+class LctCfg:
+    """v5 (D55): line-coding table k, used by line k (lines 0 and 1)."""
+    STRIDE = m.HOST_STRIDE["LCT"]
+
+    def __init__(self, k):
+        self.k = k
+        self.cfg = bytearray(self.STRIDE)
+        self.reset()
+
+    def decode(self):
+        self.TAB = list(self.cfg[0:m.LCT_ENTRIES])
+
+    def reset(self):
+        self.cfg[:] = bytes(self.STRIDE)
+        self.decode()
+
+
+def _rewind(s):
+    """A stream rewind (SRT.CTL bit 0) outside Stream.commit: frozen cycles and backdoor writes. Clears NV like
+    md2_stream.v (the replay spare slot is cleared by every rewind, in every mode, frozen or not)."""
+    s.POS = s.BIDX = 0
+    s.BA = s.START
+    s.CUR = s.CV = s.WV = s.RQ = s.LD = s.PV = s.NV = 0
+
+
 class Chip:
     def __init__(self):
         self.lines = [Line(l) for l in range(m.N_LINES)]
+        self.lct = [LctCfg(k) for k in range(m.N_LCT)]
+        for k, t in enumerate(self.lct):
+            self.lines[k].lct = t
         self.threads = [Thread(t) for t in range(m.N_THREADS)]
         self.cores = [Core(c) for c in range(m.N_CORES)]
         self.flags = Flags()
@@ -105,7 +133,7 @@ class Chip:
         self.s1 = self.s2 = self.sp = 0
         for blk in (self.flags, self.acc, self.mem, self.host, self.ctrl):
             blk.reset()
-        for lst in (self.lines, self.threads, self.sh, self.cnt, self.lf, self.lf_cfg, self.out):
+        for lst in (self.lines, self.threads, self.sh, self.cnt, self.lf, self.lf_cfg, self.out, self.lct):
             for b in lst:
                 b.reset()
         for c in self.cores:
@@ -172,6 +200,7 @@ class Chip:
         self.lv, self.rs, self.fl = self._levels()
         for ln in self.lines:
             ln.comb(self.lv, self.rs, self.fl)
+            ln.v5_comb(self.mem.streams, self.CEN and not self.RPL, self.RPL)     # v5 direct paths (D54)
         base = guard_vector(self)
         cache = {}
 
@@ -243,6 +272,17 @@ class Chip:
             ln.commit(ctl_value, sym)
             if ln.tapmiss_ev:
                 self.events.add(("TAPMISS", l))
+            if ln.lcterr_ev:
+                self.events.add(("LCTERR", l))
+        # v5 (D54): direct-path stream requests. TX advance is an OR over lines; the RX bit of the lowest
+        # line wins. A start's advance is known after the line commits (final RUN rise), still from cycle-t state.
+        auto_adv = [False] * m.N_STREAMS
+        auto_rx = [None] * m.N_STREAMS
+        for ln in self.lines:
+            if ln.auto_adv and ln.tx_stream is not None:
+                auto_adv[ln.tx_stream] = True
+            if ln.rx_we and ln.rx_stream is not None and auto_rx[ln.rx_stream] is None:
+                auto_rx[ln.rx_stream] = ln.rx_bit
         disp = {c.dispatch[0]: c for c in self.cores if c.dispatch is not None}
         paused = {c.pause[0]: c.pause[1] for c in self.cores if c.pause is not None}
         for th in self.threads:
@@ -286,8 +326,8 @@ class Chip:
             s.RPL = self.RPL if k == 0 else 0
             g = self.mem.served == ("S", k)
             wk = winners.get(f"S{k}")
-            mv_adv = wk is not None and wk[2] == "ADV"
-            mv_rx = wk[3] & 1 if (wk is not None and wk[2] == "RX") else None
+            mv_adv = (wk is not None and wk[2] == "ADV") or auto_adv[k]
+            mv_rx = wk[3] & 1 if (wk is not None and wk[2] == "RX") else auto_rx[k]
             ctl = None
             if wk is not None and wk[2] == "CTL":
                 ctl = wk[3] & 3
@@ -296,6 +336,8 @@ class Chip:
             if s.commit(g, sword if g else 0, mv_adv, mv_rx, ctl, rec if k == 0 else None,
                         (rapply, rlate) if k == 0 else None):
                 self.events.add(("STARVED", k))
+            if ctl is not None and ctl & 1:     # md2_stream.v: a rewind clears NV in every mode
+                s.NV = 0
         sh_cfg = []
         cw_new = False
         for key, (kind, k, op, v, t, l) in winners.items():
@@ -360,16 +402,18 @@ class Chip:
         host.IRQ = irq_next
         self.DB = 0
         self.db_next = 0
-        # configuration written in W is latched at the end of W+1 and seen from W+2 (SPEC v2 1)
-        for a, v in self.cfg_pipe:
-            regs.apply_config(self, a, v)
-        self.cfg_pipe = [bank] if bank is not None else []
         if cw_rt is not None:                   # v4: a core write to a DBG runtime register, before the host's
             regs.write_runtime(self, *cw_rt)
         # host write last (priority)
         if hw is not None and hdec is not None and hdec[0] not in ("prog", "data"):
             if hdec[0] not in regs.CONFIG_BLOCKS:
                 regs.write_runtime(self, hw[0], hw[1])
+        # configuration written in W is latched at the end of W+1 and seen from W+2 (SPEC v2 1). The latches
+        # change on the clock edge, so every cycle-t decision above, including a host LRT.CTL/PHASE write's
+        # start (fix_fired: start commit, FIRED, MOD2 select), reads the cycle-t configuration: apply it last.
+        for a, v in self.cfg_pipe:
+            regs.apply_config(self, a, v)
+        self.cfg_pipe = [bank] if bank is not None else []
         self.DB = self.db_next
         self._freeze_update()
         self.cycle += 1
@@ -454,6 +498,10 @@ class Chip:
             t = self.threads[i]
             if t.EN or t.READY or t.RUNNING:
                 why = f"thread {i} configuration written while EN/READY/RUNNING"
+        elif b == "LCT":                        # v5
+            ln = self.lines[i]
+            if ln.RUN or ln.ARM:
+                why = f"LCT {i} written while line {i} RUN/ARM"
         elif b == "LFSR":
             if self.ctrl.RUN:
                 why = f"LFSR {i} polynomial written while RUN_global"
@@ -482,10 +530,9 @@ class Chip:
         host.IRQ = irq_next
         db_held = self.DB
         self.db_next = 0
+        for ln in self.lines:
+            ln.freeze_step()
         bank, _, _ = self._bank(hw, hdec, core_ok=False)
-        for a, v in self.cfg_pipe:
-            regs.apply_config(self, a, v)
-        self.cfg_pipe = [bank] if bank is not None else []
         if hw is not None and hdec is not None and hdec[0] not in ("prog", "data"):
             if hdec[0] in regs.CONFIG_BLOCKS:
                 pass
@@ -495,17 +542,19 @@ class Chip:
                     if hw[1] & 0x80:
                         s.STARVED = 0
                     if hw[1] & 1:
-                        s.POS = s.BIDX = 0
-                        s.BA = s.START
-                        s.CUR = s.CV = s.WV = s.RQ = s.LD = s.PV = 0
+                        _rewind(s)
             else:
                 for ln in self.lines:
                     ln.run_t = ln.RUN
+                    ln.v5_idle()                 # v5: direct paths are gated off while frozen
                 regs.write_runtime(self, hw[0], hw[1])
         elif hdec is not None and hdec[0] == "prog":
             c = self.cores[hdec[1]]
             w, k = hdec[2], hdec[3]
             c.prog[w] = (c.prog[w] & ~(0xFF << 8 * k)) | (hw[1] << 8 * k)
+        for a, v in self.cfg_pipe:              # configuration lands last, as in step()
+            regs.apply_config(self, a, v)
+        self.cfg_pipe = [bank] if bank is not None else []
         self.DB = self.db_next | db_held
         self._freeze_update()
         self.cycle += 1
@@ -533,14 +582,12 @@ class Chip:
                 if b & 0x80:
                     self.mem.streams[d[1]].STARVED = 0
                 if b & 1:
-                    s = self.mem.streams[d[1]]
-                    s.POS = s.BIDX = 0
-                    s.BA = s.START
-                    s.CUR = s.CV = s.WV = s.RQ = s.LD = s.PV = 0
+                    _rewind(self.mem.streams[d[1]])
             else:
                 self.events = set()
                 for ln in self.lines:
                     ln.run_t = ln.RUN
+                    ln.v5_idle()                 # v5: a backdoor start does not engage the direct paths
                 self.db_next = self.DB
                 self.dbg_write = None
                 regs.write_runtime(self, a, b)

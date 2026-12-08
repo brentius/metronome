@@ -17,6 +17,7 @@ module md2_core #(
     input  wire            rst_n,
     input  wire            run_g,      // RUN_global
     input  wire            frz,        // v3: frozen cycle (SPEC v2 12.3): no execute/fetch/dispatch, state holds
+    input  wire [1:0]      frz_ir,     // v5: frz replicas for the IR hold, low / high half
     input  wire [63:0]     rdata,      // program word at address fpc (registered by the SRAM last cycle)
     output wire            fetch_en,
     output wire [7:0]      fetch_addr,
@@ -197,7 +198,8 @@ module md2_core #(
     assign fetch_addr = jmp ? i_imm : (load ? fpc + 8'd1 : dpc);
 
     always @(posedge clk) begin
-        if (!frz) ir <= rdata;
+        if (!frz_ir[0]) ir[31:0]  <= rdata[31:0];
+        if (!frz_ir[1]) ir[63:32] <= rdata[63:32];
         if (!rst_n) begin
             xv  <= 1'b0;
             rv  <= 1'b0;

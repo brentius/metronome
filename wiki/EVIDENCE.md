@@ -1,5 +1,67 @@
 # Evidence acceptance report
 
+## Metronome v5.0 evidence
+
+Status 2026-12-08. Branch `metronome-v5.0`, uncommitted working tree over tag `v4.0-fallback-20261207` (commit
+`b73d84f`). The v5 register and semantic delta is normative in [SPEC_V2 §14](SPEC_V2.md#14-v5-additions-draft-2026-12-08-branch-metronome-v50).
+The evidence kinds are those of section 1 below, and no kind stands in for another. `data/` is Git-ignored, so the
+reports linked here exist in the authoring checkout and are not in a fresh clone.
+
+**RTL revision.** The final v5 RTL includes the Prototype B freeze-flop split in `src/md2_core.v` and
+`src/project.v`. SHA-256:
+
+- `src/project.v` `7e8ecf799913ecb569636049ae916d817f584aac2e9d73c80cb7715c8573ef54`
+- `src/md2_core.v` `8e221599c85a5d5dd0a0b9303acd17da0359defbd554236869ae2c4d50ec714b`
+
+The rows below ran on this RTL unless a row says **pre-Prototype-B**. A pre-Prototype-B result was obtained on the
+earlier v5 tree recorded in `data/raw/v5_demos_20261207/rtl/test_logs/git_head.txt` and has not been re-run on the
+final RTL.
+
+### Frozen fallback: `v4.0-fallback-20261207`
+
+The tag points at `b73d84f`. Its `src/` and `info.yaml` are identical to `1b9257d`, the baseline of the 2026-12-07
+v4 checks.
+
+| Evidence | Kind | Result | Source |
+|---|---|---|---|
+| v4 physical qualification, LibreLane 3.1.0.dev4 | STA, physical/precheck, gate-level | Build `v4feature45_20261117_central`: extracted setup slack at 16.667 ns +1.463 ns slow, +5.753 ns typical and +6.467 ns fast. Hold met in all three corners. Zero route DRC, LVS, antenna, slew and capacitance violations. Tiny Tapeout precheck passed and 214 routed simulation cases passed | [Metronome v4 qualification](#metronome-v4-qualification) below |
+| v4 sources under LibreLane 3.1.0.dev8 (CI run `47935691546`, IHP PDK `e73adb40`) | CI, STA | Step 59 `OpenROAD.IRDropReport` stopped on `PSM-0069` (VPWR connectivity) after 80 `PSM-0043` shorts. All 80 shorts are Metal4 stripes crossing SRAM `OBS` bands between `VDD!` and `VDDARRAY!` pin segments. Post-route slow-corner setup failed: worst slack −2.016 ns, TNS −200.49 ns, 241 violations, all launched from the single `frz` flop (fanout 222). Typical +3.962 ns and fast +5.488 ns setup met. Hold met in all corners | `data/processed/v5_gds_prep_20261207/report.md` §1 and §3; raw `data/raw/tt_gds_v4_ci_47935691546/` |
+| sigrok-cli external decoding | external oracle | 20/50 campaign families `PASS`. Four `VECTOR_LIMIT` cases from the original run (`can`, `swd`, `midi_program`, `dali_forward`) had their test vectors fixed and now pass on the model and full-chip RTL (1,530,508 RTL cycles, 0 mismatches) | [Competitive push](#competitive-push-items-2--4-2026-12-07) below |
+| ASIClib v4 benchmark (`1b9257d`) | measured, calculated | `asiclib gen` 11.29 s. Lean compile of the generated model 234.81 s. Native step 316–721 cycles/s, about 6.3–10.6 min for 200,000 steps (calculated) | `data/processed/asiclib_bench_20261207/report.md` |
+| ASIClib v2 gate-level counter batch triage | measured (external SMT) | Bitwuzla 0.9.1 returned UNSAT for the negation of all 8 counter-bit targets, at 0.187–1.625 s per query. The archived Lean batch, the full `rtl_eq_netlist` theorem and an EQY partition proof are still open | same report |
+
+### Verified on Metronome v5.0
+
+Final-RTL results are recorded in `data/processed/v5_demos_20261207/report.md` §3 and
+`data/processed/v5_gds_prep_20261207/report.md` ("Prototype B applied to `src/`"), run 2026-12-08 on Windows 11.
+
+| Evidence | Kind | Result | Source and limits |
+|---|---|---|---|
+| Model and replay-tool tests | model | `pytest code/tests/md2 code/host2/tests/test_judge_replay.py -q`: **106 passed** (182.0 s). These include the 37 `test_v5_model.py` tests (6 v4-equivalence scenarios and 6 audit regressions among them) and 15 replay-tool tests. `python code/host2/judge_replay.py --quick`: **7/7 demos passed** (46.2 s) | GDS-prep report. Model and host checks, not RTL. The v5 plan also records a 39-scenario v5 against v4 model comparison (2,170,945 cycles, identical), but that run used a scratch script and is not archived |
+| 12 v5 scenarios, full-chip lockstep | RTL-simulated (Icarus 14.0 devel, IHP behavioural SRAM) | `pytest code/tests/lockstep_v2/test_v5_features.py -k "not nec_nominal"`: **32 passed, 2 deselected** (12 model, 12 RTL lockstep, 4 audit-model and 4 RTL-audit cases). The 12 RTL scenarios compared **340,882** cycles on `uo_out`, `uio_out` and `uio_oe` every cycle, with **0 mismatches**. They cover TMMASK 0 and 1, NEC IR on MOD2 + LCT, direct TX→pad→RX at 15 and 30 Mbit/s, duplex, USB-FS, USB-FS bad, CAN, CAN bad, HDLC and BMC. **9/9** wire-mutation negative controls (across 8 scenarios) were rejected. Wherever instructions were counted, 0 core instructions ran during the payload. USB-FS used 2 instructions in total, both outside the payload, for the EOP | Demo report §1 and §3; raw `data/raw/v5_demos_20261207/rtl/`. Instruction counts come from the model trace, not from inside the RTL. The nominal-timing NEC RTL case (`nec_nominal`, 4,470,353 cycles) was not run |
+| Audit counterexamples, full-chip lockstep | RTL-simulated | 4 scenarios (`cfg_pipe_host_start_race`, `mod2_zero_wrap_65536`, `frozen_follow_sc_clear`, `frozen_replay_rewind_nv_clear`), **57,562** cycles in total (13,525–15,029 each), 0 mismatches. Each reads the previously diverging state back over SPI | `data/raw/v5_demos_20261207/rtl/v5_audit_*_summary.json`; SPEC_V2 §14.7 |
+| External protocol decoders on RTL pin traces | external oracle (sigrok-cli 0.8.0-git-f44dd91) | **3/3** decodes logged exit 0. `usb_signalling` + `usb_packet`: SYNC, PID DATA0, data `FF FF 00 05`, CRC16 0xFC3F, 5 stuff bits, EOP. `can` at 1 Mbit/s: identifier 0x2A3, DLC 2, data 0x00 0x78, CRC-15 0x5FEE, end of frame. `ir_nec`: address 0x59/0xA6, command 0x16/0xE9 | Demo report §1 and §3. The VCDs are written from the RTL pin trace. The NEC case runs 75x faster than nominal. ACK is NACK on CAN because no other node is present. There are no electrical timing checks |
+| v2, v3 and v4 lockstep scenarios, freeze/v3 mutants | RTL-simulated and model | `test_lockstep_v2.py`: **27 passed** (1430.48 s). `mutate_v3.py`: **11/11 KILLED** (443 s, exit 0) | Demo report §3 (`test_lockstep_v2.py`); stale pre-split `frz` matches in `code/tests/lockstep_v2/mutate_v3.py` updated for the 11-flop split and `frz_ir` |
+| Lint, configuration split and CDC tests | RTL lint, RTL-simulated, structural | Verilator `--lint-only -Wall` on default, `-DSIM` and `-DUSE_IHP_SRAM`: **3 passed**, 0 `%Warning`. `test_cfg_split.py` + `test_cdc.py`: **14 passed** | GDS-prep report |
+| `xinit` flop inventory and power-up simulations | RTL-simulated and structural (Icarus + Yosys) | `pytest code/tests/xinit -v`: **25 passed** (275.51 s — `test_inventory` + 24 random-init/power-up/reset-pulse/X-check cases). 188 reset + 11 no-reset storage cells (all classified), 3,047 storage paths, 0 fallback paths | [inventory_flops.py](../code/tests/xinit/inventory_flops.py) updated for named generate blocks (`g_lct.*`); `inventory.json` and `storage_paths.json` regenerated on final v5 RTL |
+| v4 regressions, **pre-Prototype-B** | RTL-simulated and model | OpenOCD JTAG: 3 passed, 235,260 RTL cycles, 0 mismatches, IDCODE 0x4D455401, and the negative script exits 1. scorec + score_lib: 365 passed, 1 skipped, 1 xfailed (both markers pre-existing). `fw_auto_learn`: 45 passed (model). v4 flagship demos: 5 passed, including the `flag_tri_hub` RTL lockstep (195,553 cycles, 0 mismatches) | Demo report §2. Run on the earlier v5 RTL and **not re-run on the final RTL**. This run overwrote the Git-ignored v4-RTL `flag_tri_hub` copies in `data/raw/demos_v4_hardened_20261207/` |
+| Hardcaml twin of `md2_line`, v5 sync | RTL-simulated, formal (local Yosys 0.70+190, EQY v0.70-1, SBY/Yices) | The directed Icarus bench passed **438 checks** with `HAS_LCT=1` and with `HAS_LCT=0`, and the proxy replay passed the same 438. Harness self-check: Yosys 619/619 `$equiv` cells, EQY **111/111** partitions, **8/8** mutants rejected, and the TMMASK negative control failed as required. Handwritten v5 RTL against the hand-transcribed proxy: Yosys 545/545 cells, EQY **104/104** partitions, **8/8** mutants rejected. Score goldens: **3/3** | `data/processed/hardcaml_20261207/report.md` ("Metronome v5 sync"). Covers `src/md2_line.v` only, which Prototype B did not touch. The proxy is a hand transcription of the OCaml. Hardcaml compilation and the emitted Verilog are not yet checked (pending below) |
+| Local synthesis replica of LibreLane 3.1.0.dev8 step 06, final RTL | synthesized (local Yosys 0.70+190, Liberty mapping, CI keep emulation) | **26,382 cells, 359,574.1632 µm²**, of which 62,999.5968 µm² (17.52%) is sequential. That is +865.8 µm² (+0.24%) over the 358,708.4 µm² 7-flop replica. `check` reports 0 problems. **2,462 physical `dlhrq_1` latches**, all named `*.u_l`, so the `{*u_l/D}` SDC exception covers 100% of them. This compares with 2,468 logical configuration bits: the 6 missing latches are `LINE.V5[7:5]` (`LCT_EN`, `LCT_MODE`) on lines 2 and 3, which the RTL ignores (`HAS_LCT = l < 2`), so lines 0/1 have 250 latches each and lines 2/3 have 247 | GDS-prep report; raw `data/raw/v5_yosys_replica_20261208/v5_11frz_final/`. Not a CI, placed or timed result. The v4 calibration of this replica showed −1.1% cell drift from ABC version differences |
+| Replicated `frz` tree, final RTL | synthesized (same replica) | All **11** replicated freeze flops survive with distinct outputs. Q fanout: `c0` 47, `c1` 50, `th` 51, `units` 49, `ctl` 19, `mem` 57 (maximum), `out` 15, lines 0..3 5/4/7/3. The largest replica fanout was 215 with the 7-flop split. `frzd`, a separate flat flop and not a replica, has fanout 67 | `v5_11frz_final/frz_fanout.txt`; GDS-prep report §5 for the 7-flop figure. Fanout counts are pre-placement and do not show timing closure |
+| SRAM power-grid view transform | calculated against the local PDK LEFs, checked against the LibreLane 3.1.0.dev8 source | The plugin opens all 64 (256x64) and 32 (512x32) shared `VDD!`/`VDDARRAY!` columns, and leaves 0 Metal4 `OBS` inside any corridor. Pinned LEF digests match | GDS-prep report §1. The GDS digest half was not exercised locally, and nothing has run in CI yet |
+
+### Pending for Metronome v5.0
+
+| Item | What would settle it |
+|---|---|
+| Public `gds.yaml` run (OpenROAD through LibreLane 3.1.0.dev8) | `IRDropReport` passes VPWR **and** VGND with the SRAM power-grid view plugin, post-route slow-corner setup closes at 16.667 ns (60 MHz) and precheck DRC/LVS passes. The 11-flop `frz` split has local synthesis evidence only |
+| Gate-level simulation of the v5 netlist | Tiny Tapeout GL smoke test, then the v5 lockstep scenarios on the routed netlist |
+| Hardcaml Linux CI ([workflow](../.github/workflows/hardcaml.yaml)) | Dune build, Cyclesim and Score DSL tests, Verilog emission and Yosys/EQY on the emitted `md2_line_hc.v`. OCaml was unavailable on the Windows authoring machine |
+| ASIClib and Lean formalization of v5 | Regenerate the Lean model and tables (`CONFIG_BITS_TOTAL` 2,468) from the final v5 RTL. Redo EQY alias matching for the renamed configuration cells |
+| v4 regressions on the final RTL | Re-run OpenOCD, scorec + score_lib, `fw_auto_learn` and the v4 flagship demos (`flag_tri_hub`) |
+| `nec_nominal` RTL case | Run the nominal-timing NEC lockstep (`V5_NEC_NOMINAL=1`) |
+| Silicon and RP2350 board bring-up | Measurements on hardware. **None exist** for any version |
+
 ## Metronome v4 qualification
 
 The selected build is `v4feature45_20261117_central`, with 45% placement
