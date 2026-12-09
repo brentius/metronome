@@ -24,12 +24,14 @@ scenario module). Output is deterministic: no timestamps, no absolute paths.
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import random
 import re
 import sys
 import types
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -40,7 +42,9 @@ for _p in (ROOT / "code" / "host2", ROOT / "sim" / "reference", ROOT / "code" / 
 
 PAGE = ROOT / "docs" / "studio" / "index.html"
 OPTION_B = "data/raw/v5_optb_verify_20261208"
-OPTION_B_REV = "7784a2f (Option B), 2026-12-08/09"
+QUALIFIED_SHA = "7784a2f1d828ac9f0e740e230b5fe8f9f139b10d"
+OPTION_B_REV = "Option B working-tree capture, 2026-12-08/09"
+CI_REV = "7784a2f, 2026-12-09"
 RTL = f"{OPTION_B}/v5_demos/rtl"
 DEMO_REPORT = "data/processed/v5_demos_20261207/report.md"
 GDS_REPORT = "data/processed/v5_gds_prep_20261207/report.md"
@@ -53,8 +57,11 @@ LEAN_DIR = "formal/asiclib_v5/lean/MetronomeV5"
 LEAN_OPTION_B = "data/raw/asiclib_v5_optb_20261208"
 HC_CI_LOG = "data/raw/hardcaml_ci_48085480752/gh_run_48085480752.log"
 HC_REPORT = "data/processed/hardcaml_20261207/report.md"
-HC_GATE_EQUIV = "data/raw/hardcaml_ci_48204384955/hardcaml-equivalence/hardcaml-logs/gate_equiv.log"
-HC_GATE_EQY = "data/raw/hardcaml_ci_48204384955/hardcaml-equivalence/hardcaml-logs/gate_eqy.log"
+HC_CI = "data/raw/hardcaml_ci_48204384955"
+GDS_CI = "data/raw/tt_gds_v5_ci_48204384969"
+GDS_RUN = f"{GDS_CI}/GDS_logs/runs/wokwi"
+ROUTED = "data/raw/v5_rtl_eq_netlist_20261209"
+GL_SDF = "data/raw/v5_gl_sdf_20261209"
 GL_SDF_REPORT = "data/processed/v5_gl_sdf_20261209/report.md"
 RTL_EQ_REPORT = "data/processed/v5_rtl_eq_netlist_20261209/report.md"
 SIGROK_SUMMARY = "data/processed/sigrok_20261207/summary.json"
@@ -77,12 +84,12 @@ def require(cond, msg: str):
         fail(msg)
 
 
-def read(rel: str) -> str:
+def read(rel: str, encoding="utf-8-sig") -> str:
     """Read a repository text file (newlines normalised) and record its SHA-256 as an input."""
     path = ROOT / rel
     if not path.is_file():
         fail(f"missing input {rel} (data/ is Git-ignored; run this where the evidence folders exist)")
-    text = path.read_text(encoding="utf-8-sig")
+    text = path.read_text(encoding=encoding)
     _INPUTS[rel] = hashlib.sha256(text.encode("utf-8")).hexdigest()
     return text
 
@@ -457,7 +464,7 @@ def build_waves(binds):
                       "vcd_sha256": _INPUTS[vcd_rel], "log": log_rel, "summary_path": summary_rel, **w,
                       "lanes": lanes, "argv": argv, "exit": code, "stderr": stderr, "stdout": stdout,
                       "rtl_cycles": summary["cycles"], "mismatches": summary["mismatches"],
-                      "spi_sck": summary["spi_sck"], "sram": summary["sram"]})
+                      "spi_sck": summary["spi_sck"], "sram": summary["sram"], "revision": OPTION_B_REV})
     return waves
 
 
@@ -467,7 +474,8 @@ TIERS = [
     ["v5-rtl", "v5 RTL lockstep", "Full-chip Icarus RTL in lockstep with the cycle model; checked by in-repository decoders or SPI read-back."],
     ["v4-on-v5", "v4 regression on Option B (7784a2f)", "v4 behaviour verified on Option B RTL (7784a2f)."],
     ["v5-formal", "v5 formal (Lean / Yosys / EQY)", "Bounded Lean theorems over the generated Option B model, line-unit Hardcaml equivalence, and post-route formal checks with the revisions shown."],
-    ["v5-phys", "v5 synthesis, place & route, GL/SDF & post-route CDC", "Local synthesis, CI GDS runs (including passing 48204384969 on 7784a2f), routed GL/3-corner SDF (A4 limits) and post-route CDC."],
+    ["v5-phys", "v5 synthesis, place & route, GL/SDF & post-route CDC", "Local synthesis, CI GDS runs (including CI 48204384969 on 7784a2f where gds/precheck/gl_test passed and viewer failed HTTP 404), routed GL/3-corner SDF (A4 limits) and post-route CDC."],
+    ["v5-ci", "v5 Tiny Tapeout CI", "Archived jobs and workflow outcomes for Option B."],
     ["campaign", "50-family campaign (v4 RTL)", "Transmit-waveform campaign decoded by sigrok-cli on RTL baseline 1b9257d. Not re-run on v5."],
     ["v4-qual", "v4 physical / formal", "Earlier qualification of v4 netlists and RTL. It does not carry over to v5."],
     ["pending", "Open and pending items", "Inconclusive whole-chip RTL-to-routed equivalence and pending silicon/RP2350 hardware checks."],
@@ -488,10 +496,10 @@ def build_v4_regressions(out: list):
     for name, result, kind in (
             ("v4 regression totals", "421 passed, 0 failed, 1 skipped and 1 xfailed. 2,106,803 full-chip RTL cycles across 11 simulations, 0 mismatches.", "suite"),
             ("JTAG TAP driven by unmodified OpenOCD", "3/3 passed; IDCODE 0x4D455401; 235,260 full-chip RTL cycles, 0 pin mismatches.", "protocol"),
-            ("Score compiler and protocol library suites", "365 passed, 1 skipped (slow Wiegand, passes when run separately), 1 xfailed (HDLC stuffing gap G6); 960,820 RTL cycles in 6 compiled cases, 0 mismatches.", "suite"),
+            ("Score compiler and protocol library suites", "365 passed, 1 skipped (slow Wiegand), 1 xfailed (HDLC stuffing gap G6); 960,820 compared RTL cycles in 6 compiled cases, 0 mismatches.", "suite"),
             ("Auto-learning firmware (UART / Manchester)", "45/45 passed. This suite is cycle model only; its RTL runs are in the flagship row.", "protocol"),
             ("Flagship demos: learner and tri-protocol hub", "8/8 passed: 4 model and 4 RTL runs (910,723 cycles, 0 mismatches), including UART + SPI + Manchester at once.", "protocol")):
-        out.append(row("v4-on-v5", name, "PASS", result, V4_REGS_REPORT, "7784a2f (Option B), 2026-12-09", kind))
+        out.append(row("v4-on-v5", name, "PASS", result, V4_REGS_REPORT, OPTION_B_REV, kind))
 
 
 def build_nec_nominal(out: list):
@@ -499,11 +507,16 @@ def build_nec_nominal(out: list):
            "`0x59` / `0x16` (inverses `0xA6` / `0xE9`)", "no 38 kHz carrier",
            "7784a2f1d828ac9f0e740e230b5fe8f9f139b10d")
     s = read_json(NEC_SUMMARY)
-    require(s["source"] == "rtl" and s["cycles"] == 4470353 and s["mismatches"] == 0, f"{NEC_SUMMARY}: unexpected run")
+    require(s["source"] == "rtl" and s["cycles"] == 4470353 and s["mismatches"] == 0
+            and s["facts"]["scale"] == 1 and s["facts"]["unit_cycles"] == 33750,
+            f"{NEC_SUMMARY}: unexpected run")
+    decode = s["facts"]["sigrok_ir_nec"]
     out.append(row("v5-sigrok", "NEC infrared TX at nominal 562.5 us timing", "PASS",
-                   "sigrok ir_nec: address 0x59/0xA6, command 0x16/0xE9. Unit 33,750 cycles. 4,470,353 cycles on model "
-                   "and full-chip RTL, 0 pin mismatches, 0 core instructions. Shortened-space negative controls rejected. "
-                   "Baseband active-high envelope, no 38 kHz carrier.", NEC_REPORT, "7784a2f (Option B), 2026-12-09",
+                   f"sigrok ir_nec: {decode['addr']}, {decode['addr-inv']}, {decode['cmd']}, {decode['cmd-inv']}. "
+                   f"Unit {s['facts']['unit_cycles']:,} cycles at original timing. {s['cycles']:,} cycles on model "
+                   "and full-chip RTL, 0 pin mismatches, 0 core instructions counted in the model. "
+                   "Shortened-space negative controls rejected. Baseband envelope without a 38 kHz carrier.",
+                   NEC_REPORT, CI_REV,
                    "protocol"))
 
 
@@ -534,8 +547,9 @@ def build_formal(out: list):
                        src, rev, "theorem"))
     out.append(row("v5-formal", "Option B Lean build and Python cross-checks", "PASS",
                    "67 Lean jobs, exit 0, clean axiom audit. 14,335 IR nodes, 2,733 register fields, 3 memories, 3,887 "
-                   "register bits. Phase 3A (8,267 cycles) and Phase 3B (36,100 cycles across 7 pins, 0 core instructions) "
-                   f"matched byte for byte. Model source SHA-256 {model_sha}.", LEAN_3B_REPORT, rev, "model"))
+                   "register bits. Phase 3A (8,267 cycles per TMMASK value) and Phase 3B "
+                   "(36,100 rows × 7 pins, 0 core instructions) matched the Python cross-checks. "
+                   f"Model source SHA-256 {model_sha}.", LEAN_3B_REPORT, rev, "model"))
     out.append(row("v5-formal", "ASIClib rtl-equiv", "SKIPPED",
                    "Ran and exited 0 with SKIPPED (memories, 0.0 s). ASIClib 2cc9169 skips designs with SRAM memories "
                    "or clock gates. RTL-to-model fidelity rests on the generator and Python cross-checks.",
@@ -555,15 +569,43 @@ def build_formal(out: list):
            "| Gate (newly emitted Hardcaml Verilog) | 272/272 | 104/104 | 0 | 8/8 |",
            "6b2ea747f08a8e39acb8b9029177b8c46ae8c5471e5c4d572f9cc54bada2e79f",
            "**25 Cyclesim tests**", "**4 Score DSL tests**", "**438 checks, 0 errors**")
-    quoted(HC_GATE_EQUIV, "Found 272 $equiv cells in equiv:", "Equivalence successfully proven!")
-    quoted(HC_GATE_EQY, "Successfully proved equivalence of partition md2_line.accept", "DONE (PASS, rc=0)")
+    ci_log = read(f"{HC_CI}/gh_run_48204384955.log", encoding="utf-16")
+    ci_log = re.sub(r"(?:\x1b|\^\[)\[[0-9;]*m", "", ci_log)
+    require(all(fragment in ci_log for fragment in (
+        QUALIFIED_SHA, "# ocaml:compiler       5.2.1", "installed hardcaml.v0.17.0", "installed dune.3.25.0",
+        "oss-cad-suite-linux-x64-20261208.tgz", "25 tests run.", "4 tests run.",
+        "109/112 partitions proved, 3 counterexample(s)",
+    )), "Option B Hardcaml CI log is missing expected build or test results")
+    passed_steps = {tuple(line.split("\t", 2)[:2]) for line in ci_log.splitlines() if line.endswith("Z PASS")}
+    require({
+        ("hardcaml", "Rendered scores parse, check and match code/score/lib"),
+        ("harness", "Score goldens against code/score"),
+    } <= passed_steps, "expected the Hardcaml and harness Score checks to pass")
+    harness = f"{HC_CI}/hardcaml-harness-logs"
+    gate = f"{HC_CI}/hardcaml-equivalence/hardcaml-logs"
+    for mode, directory, cells, partitions in (
+        ("self", harness, 610, 112), ("proxy", harness, 536, 105), ("gate", gate, 272, 104),
+    ):
+        quoted(f"{directory}/{mode}_equiv.log", f"Found {cells} $equiv cells in equiv:",
+               "Equivalence successfully proven!", "Yosys 0.71+218")
+        eqy = read(f"{directory}/{mode}_eqy.log")
+        require("DONE (PASS, rc=0)" in eqy and "warning" not in eqy.lower()
+                and eqy.count("Successfully proved equivalence of partition ") == partitions,
+                f"{mode}: expected {partitions} proved EQY partitions and no warnings")
+        mutants = sorted((ROOT / directory).glob(f"{mode}_mutant_*.log"))
+        require(len(mutants) == 8, f"{mode}: expected 8 archived mutant logs")
+        for mutant in mutants:
+            quoted(mutant.relative_to(ROOT).as_posix(), "ERROR: Found ", "unproven $equiv")
+    quoted(f"{harness}/directed_tb.log", "438 checks, 0 errors", "\nPASS\n")
     quoted(EVIDENCE_MD, "### Option B Hardcaml Linux CI", "**272/272**", "**104/104**")
     out.append(row("v5-formal", "Option B Hardcaml Linux CI (48204384955)", "PASS",
-                   "Passed in 4m53s (OCaml 5.2.1, Hardcaml v0.17.0, Dune 3.25.0): 25 Cyclesim + 4 Score DSL tests, "
+                   "Passed in 4m53s (OCaml 5.2.1, Hardcaml v0.17.0, Dune 3.25.0, OSS CAD Suite 2026-12-08). "
+                   "25 Cyclesim and 4 Score DSL tests, "
                    "438 directed checks, Score checks, and newly emitted md2_line_hc.v proved 272/272 equiv cells, "
-                   "104/104 native EQY partitions (0 warnings), 8/8 mutants rejected (self 610/610 & 112/112 EQY, "
-                   "proxy 536/536 & 105/105 EQY, ignore_tmmask neg control caught). Line unit only.",
-                   HC_REPORT, OPTION_B_REV, "equivalence"))
+                   "104/104 native EQY partitions. Self proved 610/610 cells and 112/112 partitions, proxy proved "
+                   "536/536 cells and 105/105 partitions. Each mode rejected 8/8 Yosys mutants and had 0 positive EQY "
+                   "warnings. The self-EQY ignore_tmmask negative control was rejected. Line unit only.",
+                   HC_REPORT, CI_REV, "equivalence"))
     quoted(GDS_REPORT, "578/578 `$equiv` cells proven", "603/603 proven", "rejected: 11 unproven",
            "**2-state equivalence scope:**", "EQY 112/112", "EQY 105/105", "EQY warnings: 0 in the positive runs")
     out.append(row("v5-formal", "Option B md2_line equals b48b735 on defined 2-state inputs", "PASS",
@@ -578,9 +620,9 @@ def build_formal(out: list):
     quoted(RTL_EQ_REPORT, "**34/34 bits proved together**", "**4 passed, 0 failed, 0 unknown**",
            "**Whole-chip RTL-to-routed equivalence is inconclusive.**")
     out.append(row("v5-formal", "Post-route reset & synchronizer formal equivalence", "PASS",
-                   "Temporal induction proved 34/34 reset and input-synchronizer bits and 4/4 EQY partitions passed "
-                   "(swapped-bit mutant caught). Scoped to extracted reset/synchronizer cones under delay-free "
-                   "2-state cell models and SRAM cuts; whole-chip equivalence remains inconclusive.",
+                   "SAT induction proved 34/34 reset and input-synchronizer bits. All 4 EQY-generated SAT strategies "
+                   "passed and a swapped-bit mutant produced a counterexample. The extracted cones use delay-free "
+                   "cell models, reset on the first modeled step, and arbitrary defined inputs thereafter.",
                    RTL_EQ_REPORT, "7784a2f, CI 48204384969, 2026-12-09", "equivalence"))
 
 
@@ -616,31 +658,142 @@ def build_physical(out: list):
            "**2,462**", "standard cells `528,743 µm²`", "0.561244", "`Final result: Circuits match uniquely.`",
            "0.41123 mV", "0.168218 mV", "9.794834", "PASS, 10/10 checks.", "PASS, `TESTS=1 PASS=1 FAIL=0 SKIP=0`",
            "159376.958 ns", "received HTTP `404 Not Found`")
-    out.append(row("v5-phys", "GDS CI 48204384969: 60 MHz STA, precheck & gate smoke", "PASS",
-                   "gds, precheck (10/10 checks, 0 SG13CMOS5L DRC items) and gl_test (PASS=1, 159,376.958 ns) passed; "
-                   "viewer job failed HTTP 404 (GitHub Pages disabled). At 16.667 ns: setup WS +0.428118 / +4.698766 / "
-                   "+5.926480 ns (slow/typ/fast), hold WS +0.518833 / +0.225774 / +0.051899 ns, 0 setup/hold/cap/fanout "
-                   "violations, {*u_l/D} 2,462 latches, 528,743 µm² (56.1244% stdcell / 65.7873% total util), 90,409 "
-                   "instances, DRT 0 DRC, 0 antenna, Netgen LVS clean, IR drop 0.41123 mV VPWR / 0.168218 mV VGND, typ "
-                   "power 9.795 mW. Caveats: 14 / 8 / 8 STA max-slew violations (MAX_SLEW_VIOLATION_CORNERS=[\"\"]), "
-                   "226 Magic illegal overlaps (ERROR_ON_ILLEGAL_OVERLAPS=false).",
-                   GDS_REPORT, "7784a2f, CI 48204384969, LibreLane 3.1.0rc1, 2026-12-09", "physical"))
+    ci_jobs = read_json(f"{ROUTED}/ci_jobs.json")
+    jobs = {j["name"]: (j["databaseId"], j["conclusion"]) for j in ci_jobs["jobs"]}
+    require(ci_jobs["headSha"] == QUALIFIED_SHA and ci_jobs["conclusion"] == "failure" and jobs == {
+        "gds": (147964455781, "success"), "precheck": (148019985073, "success"),
+        "gl_test": (148019985319, "success"), "viewer": (148019985054, "failure"),
+    }, "Option B CI job outcomes differ from the archived sign-off report")
+    precheck = ET.fromstring(read(f"{GDS_CI}/precheck_reports/results.xml")).findall(".//testcase")
+    markers = ET.fromstring(read(f"{GDS_CI}/precheck_reports/drc_sg13cmos5l.xml")).findall(".//item")
+    smoke = ET.fromstring(read(f"{GDS_CI}/gatelevel_test_results/results.xml")).findall(".//testcase")
+    require(len(precheck) == 10 and all(len(t) == 0 for t in precheck) and not markers
+            and len(smoke) == 1 and len(smoke[0]) == 0 and smoke[0].get("sim_time_ns") == "159376.958",
+            "unexpected Tiny Tapeout precheck or gate smoke result")
+    require("TESTS=1 PASS=1 FAIL=0 SKIP=0" in read(f"{GDS_CI}/gl_test.log", encoding="utf-16"),
+            "missing gate smoke PASS in CI log")
+    ci_rev = "7784a2f, CI 48204384969, 2026-12-09"
+    out.append(row("v5-ci", "Tiny Tapeout gds, precheck and gl_test jobs", "PASS",
+                   f"gds {jobs['gds'][0]}, precheck {jobs['precheck'][0]} (10/10 checks, 0 SG13CMOS5L DRC items), "
+                   f"and gl_test {jobs['gl_test'][0]} (PASS=1, {float(smoke[0].get('sim_time_ns')):,.3f} ns) passed.",
+                   GDS_REPORT, ci_rev, "CI jobs"))
+    out.append(row("v5-ci", "GDS workflow and optional viewer deployment", "FAILED",
+                   f"The workflow concluded failure because the optional viewer job {jobs['viewer'][0]} received "
+                   "HTTP 404 from GitHub Pages, which was disabled.", GDS_REPORT, ci_rev, "CI workflow"))
+    quoted(HC_REPORT, "48204384925", "48204385064", "same revision passed")
+    out.append(row("v5-ci", "Tiny Tapeout RTL test and datasheet docs", "PASS",
+                   "RTL test run 48204384925 and datasheet docs run 48204385064 both passed on 7784a2f.",
+                   HC_REPORT, CI_REV, "CI workflows"))
+
+    metrics = read_json(f"{GDS_RUN}/final/metrics.json")
+    endpoints = read_json(f"{ROUTED}/ci_endpoint_aliases.json")
+    setup, hold, max_slew = [], [], []
+    latch_cells = read_json(f"{ROUTED}/routed_instance_counts.json")["sg13cmos5l_dlhrq_1"]
+    for corner in ("nom_slow_1p08V_125C", "nom_typ_1p20V_25C", "nom_fast_1p32V_m40C"):
+        setup.append(metrics[f"timing__setup__ws__corner:{corner}"])
+        hold.append(metrics[f"timing__hold__ws__corner:{corner}"])
+        max_slew.append(metrics[f"design__max_slew_violation__count__corner:{corner}"])
+        checks = ("timing__setup_vio__count", "timing__hold_vio__count",
+                  "design__max_cap_violation__count", "design__max_fanout_violation__count")
+        require(all(metrics[f"{k}__corner:{corner}"] == 0 for k in checks), f"{corner}: unexpected STA violations")
+        paths = [p for p in endpoints[f"final/{corner}/max.rpt"] if p["endpoints_of_interest"]]
+        names = {name for p in paths for name in p["endpoints_of_interest"]}
+        require(sum(".fired[" in name for name in names) == 12 and sum(".pos[" in name for name in names) == 12
+                and all(float(p["slack_ns"]) > 0 for p in paths), f"{corner}: unexpected critical endpoint slack")
+    setup_text = " / ".join(f"{v:+.6f}" for v in setup)
+    hold_text = " / ".join(f"{v:+.6f}" for v in hold)
+    slew_text = " / ".join(map(str, max_slew))
+    require(read_json(f"{GDS_RUN}/71-checker-maxslewviolations/config.json")["MAX_SLEW_VIOLATION_CORNERS"] == [""],
+            "Option B slew checker corner selection changed")
+    out.append(row("v5-phys", "Option B extracted 60 MHz STA (setup & hold closed; slew caveats)", "PASS",
+                   f"At 16.667 ns, setup worst slack {setup_text} ns and hold worst slack {hold_text} ns "
+                   "(slow/typ/fast). 0 setup, hold, capacitance or fanout violations. All 12 MOD2 fired and "
+                   f"12 S0 pos endpoints have positive slack. {{*u_l/D}} resolves to {latch_cells:,} latch D pins. "
+                   f"STA reports {slew_text} max-slew violations: 8 common u_dmem.u_sram/A_BM[31:24] pins and "
+                   '6 slow-only standard-cell pins. The flow bypasses these via MAX_SLEW_VIOLATION_CORNERS=[""].',
+                   GDS_REPORT, ci_rev, "extracted STA"))
+    lvs_step = f"{GDS_RUN}/67-netgen-lvs/reports/lvs.netgen.rpt"
+    quoted(lvs_step, "Circuits match uniquely")
+    out.append(row("v5-phys", "Option B extracted layout and estimated power", "PASS",
+                   f"{metrics['design__instance__area__stdcell']:,} µm² standard-cell area "
+                   f"({metrics['design__instance__utilization__stdcell']:.4%} standard-cell utilization, "
+                   f"{metrics['design__instance__utilization']:.4%} total utilization), "
+                   f"{metrics['design__instance__count']:,} instances. DRT {metrics['route__drc_errors']} DRC, "
+                   f"{metrics['route__antenna_violation__count']} antenna violations. Netgen LVS reported Circuits match uniquely. "
+                   f"Static IR drop {1000 * metrics['design_powergrid__drop__worst__net:VPWR']:.5f} mV VPWR / "
+                   f"{1000 * metrics['design_powergrid__drop__worst__net:VGND']:.6f} mV VGND. "
+                   f"typical power estimate {1000 * metrics['power__total']:.3f} mW. "
+                   f"Magic logged {metrics['magic__illegal_overlap__count']} illegal overlaps involving SRAM LEF "
+                   "obstructions under PDN straps (ERROR_ON_ILLEGAL_OVERLAPS=false).",
+                   GDS_REPORT, ci_rev, "physical"))
+    artifact_manifest = f"{ROUTED}/ci_artifacts.sha256"
+    artifacts = [line.split(maxsplit=1) for line in read(artifact_manifest).splitlines() if line.strip()]
+    for suffix, label in ((".v", "netlist"), (".gds", "GDS")):
+        pair = [(sha, rel) for sha, rel in artifacts if rel.endswith(suffix)]
+        require(len(pair) == 2 and pair[0][0] == pair[1][0], f"expected identical final and submission {label} digests")
+        for sha, rel in pair:
+            with (ROOT / rel).open("rb") as artifact:
+                actual = hashlib.file_digest(artifact, "sha256").hexdigest()
+            require(actual == sha, f"{rel}: SHA-256 differs from {artifact_manifest}")
+        out.append(row("v5-phys", f"Final and submission {label} identity", "PASS",
+                       f"Byte-identical final and tt_submission copies. SHA-256 {pair[0][0]}.",
+                       artifact_manifest, ci_rev, "artifact identity"))
+
+    return {"setup": setup, "hold": hold, "max_slew": max_slew, "latch_cells": latch_cells}
+
+
+def build_routed(out: list):
     quoted(GL_SDF_REPORT, "| zero | 11/11 | 312,321 | 0 |", "| typ | 9/9 | 248,702 | 0 |",
            "| slow | 9/9 | 248,702 | 0 |", "| fast | 9/9 | 248,702 | 0 |",
            "4,076", "84,015", "FF FF 00 05", "0x2A3", "0x59")
+    rows = list(csv.DictReader(read(f"{GL_SDF}/case_results.csv").splitlines()))
+    counts = {}
+    for mode, expected in (("zero", (11, 312321)), ("typ", (9, 248702)),
+                           ("slow", (9, 248702)), ("fast", (9, 248702))):
+        cases = [case for case in rows if case["mode"] == mode]
+        counts[mode] = (len(cases), sum(int(case["cycles"]) for case in cases))
+        status, warnings = ("PASS", "0") if mode == "zero" else ("Pass (A4 limits)", "4076")
+        require(counts[mode] == expected and all(
+            case["status"] == status and case["timingcheck_warnings"] == warnings
+            and case["mismatches"] == case["other_sdf_warnings"] == case["sdf_errors"] == "0" for case in cases
+        ), f"{mode}: unexpected routed comparison totals, mismatches, or annotation diagnostics")
+    require(sum(count for count, _ in counts.values()) == len(rows), "unexpected routed comparison mode")
+    for mode in ("typ", "slow", "fast"):
+        fresh = read_json(f"{GL_SDF}/qualification/{mode}/usb_fs.json")
+        require(fresh["simulator_exit"] == 0 and fresh["cycles_compared"] == 35576 and fresh["mismatches"] == 0,
+                f"{mode}: unexpected fresh-process USB-FS result")
+        fresh_samples = f"{GL_SDF}/qualification/{mode}/usb_fs.samples.txt"
+        batch_samples = f"{GL_SDF}/batched/{mode}/usb_fs.samples.txt"
+        read(fresh_samples)
+        read(batch_samples)
+        require((ROOT / fresh_samples).read_bytes() == (ROOT / batch_samples).read_bytes(),
+                f"{mode}: fresh-process USB-FS samples differ from the batched capture")
+    for filename, facts in (
+        ("v5_usb_fs.usb_fs.log", ("DATA0 [ FF FF 00 05 ]",)),
+        ("v5_can.can.log", ("Identifier: 675 (0x2a3)", "Data byte 0: 0x00", "Data byte 1: 0x78")),
+        ("v5_nec_ir.ir_nec.log", ("Address: 0x59", "Address#: 0xA6", "Command: 0x16", "Command#: 0xE9")),
+    ):
+        quoted(f"{GL_SDF}/qualification/zero/decode/logs/{filename}", "exit: 0", *facts)
+    cycles = sum(cycles for _, cycles in counts.values())
     out.append(row("v5-phys", "Option B routed gate-level and 3-corner SDF simulation", "PASS",
-                   "38/38 primary runs passed against metronome2 (1,058,427 compared cycles, 0 mismatches: 11/11 zero-delay "
+                   f"{len(rows)}/{len(rows)} primary runs passed against metronome2 ({cycles:,} compared cycles, "
+                   "0 mismatches comparing settled outputs 8 ns after each rising edge: 11/11 zero-delay "
                    "= 312,321 cyc, 9/9 each typ/slow/fast = 248,702 cyc each; plus 3 byte-identical fresh-process USB-FS "
-                   "cross-checks). sigrok decoded USB DATA0 FF FF 00 05, CAN 0x2A3 00 78, NEC 0x59/0xA6 0x16/0xE9 (75x "
-                   "stretch). A4/A5 limits: omits SRAM timing (~6.5 ns slow) and cell-to-cell INTERCONNECT (84,015 arcs, "
-                   "max 0.098-0.104 ns), 4,076 unsupported TIMINGCHECK warnings/corner (0 other warnings/errors), zero-init SRAM.",
+                   "cross-checks). sigrok decoded the zero-delay routed captures (USB DATA0 FF FF 00 05, CAN 0x2A3 00 78, "
+                   "NEC 0x59/0xA6 0x16/0xE9 on 75x stretch). A4/A5 limits: omits SRAM timing (~6.5 ns slow) and "
+                   "cell-to-cell INTERCONNECT (84,015 arcs, max 0.098-0.104 ns), 4,076 unsupported TIMINGCHECK "
+                   "warnings/corner (0 other warnings/errors), zero-init SRAM.",
                    GL_SDF_REPORT, "7784a2f netlist, Icarus 14.0 devel, 2026-12-09", "gate-level"))
     quoted(RTL_EQ_REPORT, "asynchronous inputs checked: 16; with a clean 2-flop synchroniser: 16",
            "waivers (reported): 32", "exceptions: 0")
+    quoted(f"{ROUTED}/cdc_v5.log", "with a clean 2-flop synchroniser: 16", "2 async-reset sinks",
+           "waivers (reported): 32", "exceptions: 0")
+    quoted(f"{ROUTED}/eqy_sync_replay.log", "{'PASS': 4, 'FAIL': 0, 'UNKNOWN': 0}")
     out.append(row("v5-phys", "Option B post-route structural CDC", "PASS",
                    "cdc_check.py verified 16/16 two-stage input synchronizers, 2 raw-reset sinks, 32 waivers traced to "
                    "synchronized-reset AND gates, and 0 exceptions on the flat routed netlist.",
                    RTL_EQ_REPORT, "7784a2f netlist, CI 48204384969, 2026-12-09", "structural"))
+    return {"runs": len(rows), "cycles": cycles}
 
 
 def build_evidence():
@@ -764,7 +917,8 @@ def build_evidence():
                    EVIDENCE_MD, v5rev, "model"))
     build_nec_nominal(out)
     build_formal(out)
-    build_physical(out)
+    physical = build_physical(out)
+    routed = build_routed(out)
     quoted(EVIDENCE_MD, "Whole-chip RTL-to-routed-netlist equivalence", "Silicon and RP2350 board bring-up")
     out.append(row("pending", "Whole-chip RTL-to-routed-netlist equivalence", "INCONCLUSIVE",
                    "Extracted 34/34 reset and input-synchronizer bits and 4/4 EQY partitions proved; full mapped "
@@ -773,7 +927,8 @@ def build_evidence():
     out.append(row("pending", "Silicon and RP2350 board measurements", "PENDING",
                    "Fabricated silicon and RP2350 demo-board measurements are pending ahead of the 2027-01-18 deadline.",
                    EVIDENCE_MD, v5rev, "gap"))
-    return out, {"scenarios": len(demos), "cycles": total, "audits": len(audits), "campaign": counts}
+    totals = {"scenarios": len(demos), "cycles": total, "audits": len(audits), "campaign": counts, "routed": routed}
+    return out, totals, physical
 
 
 # =============================================================================== assembly
@@ -781,18 +936,17 @@ def build() -> dict:
     _INPUTS.clear()
     lct, binds = build_lct()
     waves = build_waves(binds)
-    evidence, totals = build_evidence()
+    evidence, totals, physical = build_evidence()
     quoted(SPEC, "Configuration latch bits grow from 2,112 to 2,468")
-    quoted(GDS_REPORT, "7784a2f1d828ac9f0e740e230b5fe8f9f139b10d", "Icarus Verilog 14.0 (devel)")
+    quoted(GDS_REPORT, QUALIFIED_SHA, "Icarus Verilog 14.0 (devel)")
     quoted(EVIDENCE_MD, "sigrok-cli 0.8.0-git-f44dd91")
     return {
-        "meta": {"clock_hz": 60_000_000, "cycle_ps": 16667, "head": "7784a2f",
-                 "tree": "Option B (7784a2f)",
+        "meta": {"clock_hz": 60_000_000, "cycle_ps": 16667, "head": QUALIFIED_SHA[:7],
                  "run": "2026-12-09",
                  "icarus": "Icarus Verilog 14.0 (devel)", "sigrok": "sigrok-cli 0.8.0-git-f44dd91",
                  "inputs": dict(sorted(_INPUTS.items()))},
-        "arch": {"latch_bits": 2468, "latch_cells": 2462},
-        "totals": totals, "lct": lct, "waves": waves, "tiers": TIERS, "evidence": evidence,
+        "arch": {"latch_bits": 2468, "latch_cells": physical["latch_cells"]},
+        "physical": physical, "totals": totals, "lct": lct, "waves": waves, "tiers": TIERS, "evidence": evidence,
     }
 
 

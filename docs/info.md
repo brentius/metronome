@@ -82,62 +82,40 @@ verified on the v4 design. All v5 bits default to 0.
 
 ### Verification status
 
-The qualified v5.0 Option B revision is `7784a2f1d828ac9f0e740e230b5fe8f9f139b10d` on `metronome-v5.0` (over `b48b735`
-and fallback tag `v4.0-fallback-20261207`). `md2_line.v` precomputes `tlt_m1` and `tlt_m2` against `c_mod` and
-`c_mod2`, then selects via `eff_m2` or `mod2_selected(comm_start)`. `start_mod` is removed. SHA-256 digests are listed
-in `wiki/EVIDENCE.md`.
+The archived results are for Option B at revision `7784a2f`. The source digests and full evidence are in
+`wiki/EVIDENCE.md`.
 
-- **Option B RTL simulation.** 12 v5 scenarios (340,882 cycles) and 4 audit cases (57,562 cycles) ran in full-chip
-  Icarus lockstep against the Python reference model with 0 pin mismatches. sigrok-cli decoded USB-FS, CAN 2.0A and NEC
-  IR from the RTL pin traces. The non-nominal feature suite passed 32 tests with 2 deselected. The v2 to v4 lockstep
-  suite passed 27/27 (16 serial + 4+4+3 sharded). Configuration-split and CDC passed 14, Verilator lint passed 3 with
-  0 `%Warning`, and `xinit` passed 25/25. The mutation suite killed 11/11 mutants. The model and replay-tool tests
-  passed 106 and the quick replay passed 7/7.
-- **Option B Yosys equivalence.** For defined 2-state inputs, Yosys proved 578/578 cells with `HAS_LCT=0` and
-  603/603 with `HAS_LCT=1`, and rejected the negative control with 11 unproven cells. An unknown `MOD2_SEL` can yield
-  4-state `tlt=3'bxxx` on the baseline and `tlt=3'b111` on Option B when both moduli exceed the taps.
-- **v4 suites on Option B (`7784a2f`).** OpenOCD JTAG, Score compiler and library, auto-learner and flagship demos gave
-  421 passed, 0 failed, 1 skipped (a slow Wiegand case, which passes when run separately) and 1 expected failure (an
-  open HDLC stuffing gap). 2,106,803 full-chip RTL cycles across 11 simulations matched the model with 0 mismatches.
-  The auto-learner suite itself is model only.
-- **Nominal-timing NEC IR on Option B (`7784a2f`).** 4,470,353 cycles each on model and full-chip RTL with 0 mismatches
-  and 0 core instructions, decoded by sigrok-cli (0x59/0xA6, 0x16/0xE9) from a baseband envelope without a 38 kHz carrier;
-  shortened-space negative controls rejected.
-- **Hardcaml line unit (Linux CI `48204384955` on `7784a2f`).** Passed in 4m53s (OCaml 5.2.1, Hardcaml v0.17.0, Dune
-  3.25.0): 25 Cyclesim and 4 Score DSL tests, 438 directed Icarus checks, Score checks pass, and newly emitted
-  `md2_line_hc.v` proved 272/272 `$equiv` cells, 104/104 native EQY partitions (0 warnings) and 8/8 mutants rejected
-  (self 610/610 & 112/112 EQY, proxy 536/536 & 105/105 EQY, `ignore_tmmask` neg control caught). Tiny Tapeout `test`
-  (`48204384925`) and `docs` (`48204385064`) also passed.
-- **Option B Lean proofs.** The ASIClib model passed 67 build jobs and the TMMASK, MOD2 and line-coding pin-level checks
-  with 0 `sorry`/`admit`. Phase 3A (8,267 cycles) and Phase 3B (36,100 cycles across 7 pins, 0 core instructions)
-  matched the Python cross-checks byte for byte. `asiclib rtl-equiv` ran and exited 0 with `SKIPPED (memories, 0.0 s)`.
-  ASIClib `2cc9169` skips designs with SRAM memories or clock gates. Model fidelity rests on the generator and Python
-  cross-checks.
-- **v5.0 CI place and route on `7784a2f` (`48204384969`, wire limit 150 µm).** Earlier runs `47983099250` and
-  `48085480881` (wire limit 0) failed slow-corner setup (−1.236 ns and −1.229 ns). On `7784a2f`, `gds`, `precheck`
-  (10/10 checks, 0 SG13CMOS5L DRC items) and `gl_test` (`PASS=1`, 159,376.958 ns) **passed**; the separate `viewer`
-  job failed HTTP 404 because GitHub Pages is disabled. Extracted 60 MHz (`16.667 ns`) STA gave worst setup slack
-  +0.428118 / +4.698766 / +5.926480 ns (slow/typ/fast) and worst hold slack +0.518833 / +0.225774 / +0.051899 ns,
-  with 0 setup, hold, max-cap and max-fanout violations (all 12 MOD2 `fired` and 12 S0 `pos` endpoints positive;
-  `{*u_l/D}` resolved to 2,462 latches). Detailed routing reached 0 DRC with 0 antenna violations; Netgen LVS matched
-  uniquely; standard-cell area is 528,743 µm² (56.1244% stdcell / 65.7873% total util, 90,409 instances); static IR
-  drop is 0.41123 mV VPWR / 0.168218 mV VGND; typical power is 9.795 mW. Physical caveats: STA logged 14 / 8 / 8
-  max-slew violations (8 common on `u_dmem.u_sram/A_BM[31:24]` plus 6 slow-only stdcell pins; bypassed via
-  `MAX_SLEW_VIOLATION_CORNERS=[""]`), and Magic SPICE extraction logged 226 illegal overlaps on SRAM LEF obstructions
-  (`ERROR_ON_ILLEGAL_OVERLAPS=false`).
-- **Routed gate-level and 3-corner SDF simulation (`7784a2f` netlist).** 38/38 primary runs passed against `metronome2`
-  across zero-delay (11/11, 312,321 cycles) and `typ`/`slow`/`fast` SDF (9/9 each, 248,702 cycles each) — 1,058,427
-  compared cycles total, 0 mismatches (plus 3 byte-identical fresh-process USB-FS cross-checks). `sigrok-cli` decoded
-  USB DATA0 (`FF FF 00 05`), CAN (`0x2A3`, `00 78`) and NEC (`0x59/0xA6`, `0x16/0xE9` on 75× time-stretched VCD). A4/A5
-  limits: omits SRAM timing (~6.5 ns slow) and cell-to-cell `INTERCONNECT` (84,015 arcs, max 0.098–0.104 ns), 4,076
-  unsupported `TIMINGCHECK` warnings per corner (0 other warnings/errors), zero-initialized SRAM.
-- **Post-route CDC and formal RTL-to-routed equivalence.** `cdc_check.py` verified 16/16 synchronizers, 2 raw-reset
-  sinks, 32 audited synchronized-reset waivers and 0 exceptions. Formal SAT induction proved 34/34 reset and
-  input-synchronizer bits and 4/4 EQY partitions passed (swapped-bit mutant caught). **Whole-chip RTL-to-routed-netlist
-  equivalence is inconclusive** (300 s Yosys timeout and EQY Windows stack overflow `0xC00000FD`).
-- **v4 fallback (tag `v4.0-fallback-20261207`):** passed Tiny Tapeout precheck with LibreLane 3.1.0.dev4. Extracted
-  setup and hold closed at a 16.667 ns period across the three nominal corners (slow-corner setup +1.463 ns).
-- **Hardware.** Silicon and RP2350 board measurements are **Pending**.
+- **RTL and protocol checks.** Full-chip Icarus lockstep against the Python model passed 27/27 v2–v4 scenarios.
+  The v5 feature suite passed 32 fast model and RTL tests. Two nominal NEC tests passed at 562.5 µs per unit,
+  with 4,470,353 cycles in each run, 0 pin mismatches,
+  and 0 core instructions counted in the model. The transmit envelope decoded at its original timing and has no
+  38 kHz carrier. The v4 regression on Option B recorded 421 passes, 0 failures, 1 skipped slow Wiegand test and
+  1 expected HDLC G6 failure, with 2,106,803 compared full-chip RTL cycles and 0 mismatches.
+- **Tiny Tapeout CI and extracted timing.** On run `48204384969`, `gds`, `precheck` and `gl_test` passed.
+  Precheck passed all 10 checks with 0 SG13CMOS5L DRC items. The gate smoke test passed over 159,376.958 ns.
+  The workflow concluded `failure` because the optional `viewer` deployment received HTTP 404 with Pages disabled.
+  The separate `test` and `docs` workflows passed on runs `48204384925` and `48204385064`.
+- **60 MHz STA.** At 16.667 ns, setup worst slack was +0.428118 / +4.698766 / +5.926480 ns and hold worst
+  slack was +0.518833 / +0.225774 / +0.051899 ns (slow/typical/fast). Setup, hold, capacitance and fanout each
+  had 0 violations. STA reported 14 / 8 / 8 max-slew violations, including eight common data SRAM
+  `A_BM[31:24]` pins and six slow-corner standard-cell pins. The flow bypassed the checker using
+  `MAX_SLEW_VIOLATION_CORNERS=[""]`. Magic extraction reported 226 overlaps involving SRAM LEF obstructions
+  under PDN straps with `ERROR_ON_ILLEGAL_OVERLAPS=false`. DRT reported 0 DRC and 0 antenna violations. Netgen LVS
+  reported `Circuits match uniquely`.
+- **Routed simulation.** All 38 primary zero-delay and three-corner SDF runs matched the model over 1,058,427
+  compared cycles, comparing settled outputs 8 ns after each rising edge. Three separate USB-FS replays matched the
+  batched captures byte for byte. sigrok-cli decoded the zero-delay routed captures: USB DATA0 `FF FF 00 05` and
+  CAN ID `0x2A3` with data `00 78`, plus NEC address `0x59/0xA6` and command `0x16/0xE9` on a 75× time-stretched VCD.
+  Icarus uses zero-initialized behavioural SRAM, omits SRAM timing and cell-to-cell interconnect, and reports 4,076
+  unsupported timing-check warnings per SDF annotation.
+- **Structural CDC and formal checks.** The routed CDC check found 16/16 two-stage input synchronizers, 2 raw-reset
+  sinks, 32 waivers traced to synchronized-reset AND gating, and 0 exceptions. The extracted reset and synchronizer
+  cones proved 34/34 bits and passed 4/4 EQY-generated partitions. Whole-chip equivalence is **Inconclusive**
+  after a 300 s mapped Yosys timeout and EQY partitioning stack overflow `0xC00000FD`.
+  Hardcaml Linux CI `48204384955` passed 272/272 Yosys cells and 104/104 EQY partitions for the emitted line unit
+  and rejected all 8 mutants in each of self, proxy and emitted modes. ASIClib Lean proved bounded pin scenarios
+  on the generated model with 0 `sorry`/`admit`. `asiclib rtl-equiv` reported `SKIPPED (memories, 0.0 s)`.
+- **Hardware measurements.** Fabricated silicon and RP2350 demo-board measurements are **Pending**.
 
 ## External hardware
 

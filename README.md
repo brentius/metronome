@@ -69,7 +69,7 @@ applies to `usb_fs_12m`, `can_hw_1m` and `nec_ir_mod2`. The demos are `usb_fs_12
 check fails and 2 for a usage error or a missing tool. Tools are looked up on `PATH`, or under `OSS_CAD_SUITE` for
 `--rtl` and `--openocd`.
 
-Option B (commit `7784a2f`) passed 7/7 demos with `--quick` on the cycle model. The scorecard prints the evidence class
+Option B (commit `7784a2f`) passed 7/7 demos with `--quick`. The scorecard prints the evidence class
 of each run.
 
 **Protocol Studio.** [docs/studio/index.html](docs/studio/index.html) is an offline, single-file page for exploring
@@ -78,8 +78,8 @@ repository and the local evidence folders by [export_studio_data.py](code/host2/
 
 ## Evidence summary
 
-Each claim names its evidence class. A passing RTL lockstep does not establish 60 MHz timing closure or silicon
-behaviour. The full acceptance report, with revisions, tools and limits, is [wiki/EVIDENCE.md](wiki/EVIDENCE.md).
+The qualified Option B revision is `7784a2f`. The acceptance report records the revisions, tools and
+scope of each check. [Evidence report](wiki/EVIDENCE.md)
 
 | Claim | Class | Status | Source |
 |---|---|---|---|
@@ -87,18 +87,19 @@ behaviour. The full acceptance report, with revisions, tools and limits, is [wik
 | Option B full-chip v5 scenarios and audit counterexamples | RTL-simulated (Icarus) | `test_v5_features.py -k "not nec_nominal"` passed 32, deselected 2. The pin comparison covered 340,882 demo cycles and 57,562 audit cycles with 0 mismatches. All 9 wire-mutation negative controls were rejected | `data/raw/v5_optb_verify_20261208/`¹ |
 | USB-FS 12 Mbit/s, CAN 2.0A 1 Mbit/s and NEC IR decoded from Option B RTL pin traces | external decoder (sigrok-cli) | 3/3 exit 0 (`usb_packet` DATA0, `can` ID 0x2A3, `ir_nec` address 0x59, command 0x16) | [Protocol Studio](docs/studio/index.html) |
 | Option B lockstep, lint, power-up and CDC | RTL-simulated, lint, structural | `test_lockstep_v2.py` 27/27 (16 serial + 4+4+3 sharded). `mutate_v3.py` 11/11 killed. `xinit` 25/25. Verilator lint 3 passed, 0 `%Warning`. `test_cfg_split.py` + `test_cdc.py` 14 passed | `data/raw/v5_optb_verify_20261208/`¹ |
-| v4 suites on Option B (`7784a2f`) | RTL-simulated and model | 421 passed, 0 failed, 1 skipped (slow Wiegand, passed separately), 1 xfailed (HDLC gap G6). 2,106,803 full-chip RTL cycles across 11 simulations, 0 mismatches | `data/processed/v5_optb_v4_regs_20261208/report.md`¹ |
-| NEC IR at nominal 562.5 µs timing on Option B (`7784a2f`) | RTL-simulated (Icarus), external decoder (sigrok-cli) | 2 passed, 4,470,353 cycles each, 0 mismatches, 0 core instructions. `ir_nec` decoded 0x59/0xA6 and 0x16/0xE9 from the baseband transmit envelope (no 38 kHz carrier); shortened-space negative controls rejected | `data/processed/v5_nec_nominal_20261208/report.md`¹ |
-| Hardcaml twin of `md2_line` (Linux CI `48204384955` on `7784a2f`) | RTL-simulated, formal (Yosys/EQY), CI | Passed in 4m53s (OCaml 5.2.1, Hardcaml v0.17.0, Dune 3.25.0): 25 Cyclesim + 4 Score DSL tests, 438 directed checks, Score checks pass, and newly emitted `md2_line_hc.v` proved **272/272** `$equiv` cells, **104/104** native EQY partitions (0 warnings), **8/8** mutants rejected (self 610/610 & 112/112 EQY, proxy 536/536 & 105/105 EQY, neg control rejected). `test` (`48204384925`) and `docs` (`48204385064`) also passed | `data/processed/hardcaml_20261207/report.md`¹, [local results](wiki/EVIDENCE.md#verified-on-metronome-v50), [workflow](.github/workflows/hardcaml.yaml) |
-| Option B pin-level protocol behaviour (TMMASK, MOD2, LCT) | theorem proving (Lean 4, ASIClib-generated model) | 67 build jobs, exit 0, 3 bounded pin-level theorems, 0 `sorry`/`admit`, and byte-identical Python cross-checks. `asiclib rtl-equiv` ran and exited 0 with `SKIPPED (memories, 0.0 s)`. Model fidelity rests on the generator and Python cross-checks | [formal/asiclib_v5/](formal/asiclib_v5/README.md), [proof scope](wiki/EVIDENCE.md#lean-proofs-of-v5-pin-level-behaviour) |
+| v4 suites on Option B | RTL-simulated and model | 421 passed, 0 failed, 1 skipped (slow Wiegand), 1 xfailed (HDLC G6). 2,106,803 full-chip RTL cycles, 0 mismatches | [Option B regression report](data/processed/v5_optb_v4_regs_20261208/report.md)¹ |
+| NEC IR at nominal 562.5 µs timing | RTL-simulated (Icarus), external decoder (sigrok-cli) | 2 passed, 4,470,353 cycles each, 0 mismatches, 0 core instructions (model count). Decoded address 0x59/0xA6 and command 0x16/0xE9 from the baseband envelope without time stretching | [Option B nominal NEC report](data/processed/v5_nec_nominal_20261208/report.md#option-b-confirmation-7784a2f)¹ |
+| Hardcaml twin of `md2_line` | Linux CI, RTL-simulated, formal (Yosys/EQY) | Run `48204384955` passed in 4m53s. 25 Cyclesim and 4 Score DSL tests, 438 directed RTL checks, emitted Verilog 272/272 Yosys cells and 104/104 EQY partitions. All 8 mutants rejected in each of self, proxy and emitted modes, with 0 warnings in each positive EQY log | [Hardcaml scope](wiki/EVIDENCE.md#option-b-hardcaml-linux-ci) |
+| Option B pin-level protocol behaviour (TMMASK, MOD2, LCT) | theorem proving (Lean, ASIClib-generated model) | 67 build jobs, 3 bounded theorems, 0 `sorry`/`admit`. Phase 3A matched at 8,267 cycles per case and Phase 3B at 36,100 rows × 7 pins. `asiclib rtl-equiv` exited 0 with `SKIPPED (memories, 0.0 s)` | [Proof scope](wiki/EVIDENCE.md#lean-proofs-of-v5-pin-level-behaviour) |
 | v5 synthesis replica on `8b6f491` | synthesized (local Yosys 0.70+190) | 359,574 µm², 26,382 cells, `check` 0 problems. 2,462 config latches, all `*.u_l`. 11 replicated `frz` flops, maximum fanout 57 (215 with 7 flops) | `data/processed/v5_gds_prep_20261207/report.md`¹ |
 | v4 fallback (`v4.0-fallback-20261207`) physical closure | STA, precheck (LibreLane 3.1.0.dev4) | Slow-corner setup +1.463 ns at 16.667 ns, precheck passed, 214 routed simulation cases | [wiki/EVIDENCE.md](wiki/EVIDENCE.md#metronome-v4-qualification) |
 | v5 place and route, interim (CI run `47983099250`, LibreLane 3.1.0.dev8) | CI: STA, physical | Run failed on slow-corner setup. IR drop 0.219 mV VPWR / 0.188 mV VGND worst, Netgen LVS clean, routing DRC 0, antenna 0, slew/cap 0, hold met, typical +4.221 ns and fast +5.637 ns setup met | [wiki/EVIDENCE.md](wiki/EVIDENCE.md#verified-on-metronome-v50) |
-| v5 place and route, CI `48085480881` (`b48b735`, wire limit 0) | CI: STA, physical | **FAILED**. Slow-corner setup worst slack −1.229 ns, TNS −11.930 ns, 30 violations (12 MOD2 `fired`, 18 `g_s[0].u.pos[7]`). Max-slew violations 2,221 / 247 / 69 (slow/typ/fast) and 15 SRAM `A_DOUT` max-cap violations (0.074–0.112 pF, limit 0.064 pF). Netgen LVS clean, detailed routing 0 DRC in 10 iterations, IR drop 0.480 mV VPWR / 0.192 mV VGND, standard-cell area 488,395 µm² (51.84%) | `data/processed/v5_gds_prep_20261207/report.md`¹ §7 |
-| Option B GDS, precheck and gate smoke (CI `48204384969` on `7784a2f`, LibreLane 3.1.0rc1, 150 µm wire limit) | CI: STA, physical, precheck, gate-level | `gds`, `precheck` (10/10, 0 SG13CMOS5L DRC items) and `gl_test` (`PASS=1`, 159,376.958 ns) **PASSED** (`viewer` failed HTTP 404, GitHub Pages disabled). At 16.667 ns (60 MHz): setup WS **+0.428118 / +4.698766 / +5.926480 ns** (slow/typ/fast), hold WS **+0.518833 / +0.225774 / +0.051899 ns**, 0 setup/hold/cap/fanout violations, all 12 MOD2 `fired` & 12 S0 `pos` positive, `{*u_l/D}` 2,462 latches. Stdcells 528,743 µm² (56.1244% stdcell / 65.7873% total util), 90,409 instances, DRT 0 DRC, 0 antenna, Netgen LVS clean, IR drop 0.41123 mV VPWR / 0.168218 mV VGND, typ power 9.795 mW. **Caveats:** **14 / 8 / 8** STA max-slew violations (`MAX_SLEW_VIOLATION_CORNERS=[""]`; 8 common on `u_dmem.u_sram/A_BM[31:24]` + 6 slow-only stdcells) and **226** Magic illegal-overlap reports (`ERROR_ON_ILLEGAL_OVERLAPS=false`) | `data/processed/v5_gds_prep_20261207/report.md`¹ §8, [wiki/EVIDENCE.md](wiki/EVIDENCE.md#option-b-routed-physical-checks) |
-| Option B routed gate-level and 3-corner SDF simulation (`7784a2f` netlist) | gate-level, SDF (A4/A5 limits), sigrok-cli | **38/38** primary runs passed against `metronome2`, **0 mismatches across 1,058,427 cycles** (11/11 zero-delay = 312,321 cycles; 9/9 each typ/slow/fast = 248,702 cycles each; plus 3 byte-identical fresh-process USB-FS SDF cross-checks). sigrok decoded USB DATA0 `FF FF 00 05`, CAN `0x2A3` `00 78`, NEC `0x59/0xA6` `0x16/0xE9` (75× stretch). **A4/A5 limits:** omits SRAM timing (~6.5 ns slow) and cell-to-cell `INTERCONNECT` (84,015 arcs, max 0.098–0.104 ns), 4,076 unsupported `TIMINGCHECK` warnings/corner (0 other warnings/errors), zero-initialized SRAM | `data/processed/v5_gl_sdf_20261209/report.md`¹ |
+| v5 place and route, CI `48085480881` (`b48b735`, `GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH: 0`) | CI: STA, physical | **FAILED**. Slow-corner setup worst slack −1.229 ns, TNS −11.930 ns, 30 violations (12 MOD2 `fired`, 18 `g_s[0].u.pos[7]`). Max-slew violations 2,221 / 247 / 69 (slow/typ/fast) and 15 SRAM `A_DOUT` max-cap violations (0.074–0.112 pF, limit 0.064 pF). Netgen LVS clean, detailed routing 0 DRC in 10 iterations, IR drop 0.480 mV VPWR / 0.192 mV VGND, standard-cell area 488,395 µm² (51.84%) | [GDS-prep report §7](data/processed/v5_gds_prep_20261207/report.md)¹ |
+| Option B GDS, precheck and gate smoke | extracted STA, physical, precheck, gate-level | `gds`, `precheck` (10/10, 0 SG13CMOS5L DRC items) and `gl_test` (1 passed, 159,376.958 ns) passed on `48204384969`. The workflow concluded `failure` because optional `viewer` hit HTTP 404 with Pages disabled. At 60 MHz, slow setup worst slack was **+0.428118 ns**, fast hold was **+0.051899 ns**, and STA reported **14 / 8 / 8** max-slew violations (slow/typical/fast) | [Routed physical checks](wiki/EVIDENCE.md#option-b-routed-physical-checks) |
+| Option B routed gate-level and 3-corner SDF simulation (`7784a2f` netlist) | gate-level, SDF (A4/A5 limits), sigrok-cli | **38/38** primary runs passed against `metronome2`, **0 mismatches across 1,058,427 cycles** comparing settled outputs 8 ns after each rising edge (11/11 zero-delay = 312,321 cycles; 9/9 each typ/slow/fast = 248,702 cycles each; plus 3 byte-identical fresh-process USB-FS SDF cross-checks). sigrok decoded the zero-delay routed captures (USB DATA0 `FF FF 00 05`, CAN `0x2A3` `00 78`, NEC `0x59/0xA6` `0x16/0xE9` on 75× stretch). **A4/A5 limits:** omits SRAM timing (~6.5 ns slow) and cell-to-cell `INTERCONNECT` (84,015 arcs, max 0.098–0.104 ns), 4,076 unsupported `TIMINGCHECK` warnings/corner (0 other warnings/errors), zero-initialized SRAM | `data/processed/v5_gl_sdf_20261209/report.md`¹ |
 | Option B post-route CDC and RTL-to-routed equivalence (`7784a2f` netlist) | structural CDC, formal (Yosys/EQY) | `cdc_check.py`: 16/16 synchronizers, 2 raw-reset sinks, 32 audited reset-gating waivers, 0 exceptions. SAT induction proved 34/34 reset/input-synchronizer bits and 4/4 EQY partitions passed (swapped-bit mutant caught). **Whole-chip RTL-to-routed equivalence is inconclusive** (300 s Yosys timeout, EQY stack overflow `0xC00000FD`) | `data/processed/v5_rtl_eq_netlist_20261209/report.md`¹ |
-| Silicon and RP2350 board | hardware | **Pending**, none yet | |
+| Tiny Tapeout RTL and datasheet workflows | CI | `test` `48204384925` and `docs` `48204385064` passed on `7784a2f` | [RTL CI](https://github.com/brentius/metronome/actions/runs/48204384925), [Docs CI](https://github.com/brentius/metronome/actions/runs/48204385064) |
+| Fabricated silicon and RP2350 demo board | hardware measurements | **Pending** | [Hardware status](wiki/EVIDENCE.md#pending-for-metronome-v50) |
 
 ¹ `data/` holds raw and processed evidence. It is Git-ignored, so these reports exist in the authoring checkout and are
 not in a fresh clone.
@@ -122,8 +123,8 @@ not in a fresh clone.
 ## Status and limits
 
 Option B is committed at `7784a2f1d828ac9f0e740e230b5fe8f9f139b10d` on `metronome-v5.0`, above `b48b735` and the
-frozen v4 fallback tag `v4.0-fallback-20261207` (`b73d84f`). Its source digests are below. `project.v` and
-`md2_core.v` match `8b6f491`.
+frozen v4 fallback tag `v4.0-fallback-20261207` (`b73d84f`). `project.v` and `md2_core.v` match `8b6f491`.
+The SHA-256 digests use the recorded checkout line endings (CRLF for `config.json`, LF for the Verilog files).
 
 - `src/md2_line.v` `bac2b9e17706d1153aee2a171466fcb20fce2939316b933a718fc8d19bdcb243`
 - `src/project.v` `7e8ecf799913ecb569636049ae916d817f584aac2e9d73c80cb7715c8573ef54`
@@ -136,12 +137,13 @@ the result via `eff_m2` or `mod2_selected(comm_start)`. Yosys proved 578/578 (`H
 unknown `MOD2_SEL` and both moduli above the taps, 4-state `tlt` can be `3'bxxx` on the baseline and `3'b111` on
 Option B. `xinit` passed 25/25. `GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH` is 150 µm.
 
-In CI run `48204384969` on `7784a2f`, `gds`, `precheck` and `gl_test` passed (the separate `viewer` job failed HTTP 404
-with GitHub Pages disabled). Extracted 60 MHz (`16.667 ns`) STA closed setup (+0.428118 ns slow, +4.698766 ns typ,
-+5.926480 ns fast) and hold (+0.518833 ns slow, +0.225774 ns typ, +0.051899 ns fast) with 0 setup, hold, max-cap
-and max-fanout violations; remaining physical caveats are 14/8/8 STA max-slew violations (checked with
-`MAX_SLEW_VIOLATION_CORNERS=[""]`) and 226 Magic illegal-overlap reports (`ERROR_ON_ILLEGAL_OVERLAPS=false`). Routed
-GL and 3-corner SDF simulation passed 38/38 primary runs (1,058,427 cycles, 0 mismatches) under A4/A5 Icarus SDF limits;
-whole-chip RTL-to-routed-netlist formal equivalence remains inconclusive (34/34 synchronizer/reset bits and 4/4 EQY
-partitions proved, full mapped Yosys run timed out at 300 s and EQY hit a Windows stack overflow `0xC00000FD`); and
-fabricated silicon/RP2350 measurements remain pending. Submission deadline is 2027-01-18.
+Extracted STA at 60 MHz (16.667 ns) reported setup worst slack +0.428118 / +4.698766 / +5.926480 ns and
+hold worst slack +0.518833 / +0.225774 / +0.051899 ns (slow/typical/fast). It reported zero setup, hold,
+capacitance and fanout violations and positive slack at all 12 MOD2 `fired` and 12 S0 `pos` endpoints.
+The `{*u_l/D}` exception resolved to 2,462 latch D pins. Eight max-slew violations are common to all three
+corners on `u_dmem.u_sram/A_BM[31:24]`, and six more affect slow-corner standard-cell pins. The flow bypassed
+those corners with `MAX_SLEW_VIOLATION_CORNERS=[""]`. Magic extraction reported 226 illegal overlaps involving
+SRAM LEF obstructions under PDN straps with `ERROR_ON_ILLEGAL_OVERLAPS=false`.
+[Physical metrics and artifact hashes](wiki/EVIDENCE.md#option-b-routed-physical-checks)
+
+The submission deadline is 2027-01-18. [Competition brief](https://blog.janestreet.com/protocol-emulator-asic-competition/)
