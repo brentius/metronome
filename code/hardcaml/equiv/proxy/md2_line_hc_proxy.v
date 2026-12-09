@@ -113,7 +113,8 @@ module md2_line_hc (
     wire start  = edg & arm_q & ~run_q;
     wire accept = edg & run_q & ren_q & (~c_wen | inwin);
     wire [16:0] n   = {1'b0, ph_q} + {1'b0, c_inc};
-    wire [15:0] eff_mod = mod2_selected(c_v5[1:0], committed_q) ? c_mod2 : c_mod;
+    wire        eff_m2  = mod2_selected(c_v5[1:0], committed_q);
+    wire [15:0] eff_mod = eff_m2 ? c_mod2 : c_mod;
     wire over       = n >= {1'b0, eff_mod};
     wire [16:0] nxw = n - {1'b0, eff_mod};
     wire [15:0] nx  = over ? nxw[15:0] : n[15:0];
@@ -122,7 +123,10 @@ module md2_line_hc (
     wire cr0 = over ? ((c_t0 > ph_q) | (c_t0 <= nx)) : ((ph_q < c_t0) & (c_t0 <= nx));
     wire cr1 = over ? ((c_t1 > ph_q) | (c_t1 <= nx)) : ((ph_q < c_t1) & (c_t1 <= nx));
     wire cr2 = over ? ((c_t2 > ph_q) | (c_t2 <= nx)) : ((ph_q < c_t2) & (c_t2 <= nx));
-    wire [2:0] tlt = {c_t2 < eff_mod, c_t1 < eff_mod, c_t0 < eff_mod};
+    // v5 timing (Option B): taps compared against both moduli, selected by eff_m2
+    wire [2:0] tlt_m1 = {c_t2 < c_mod,  c_t1 < c_mod,  c_t0 < c_mod};
+    wire [2:0] tlt_m2 = {c_t2 < c_mod2, c_t1 < c_mod2, c_t0 < c_mod2};
+    wire [2:0] tlt = eff_m2 ? tlt_m2 : tlt_m1;
 
     // th = mux c_htap [t0; t1; t2] (index 3 repeats t2)
     wire [15:0] th = (c_htap == 2'd0) ? c_t0 : (c_htap == 2'd1) ? c_t1 : c_t2;
@@ -230,8 +234,7 @@ module md2_line_hc (
     wire [3:0] comm_direct = {staged_n[3:1], tx_bit};
     wire [3:0] comm_start = tx_start ? (lct_tx ? {staged_n[3:2], sym_start} : comm_direct) : staged_n;
     wire [3:0] comm_beat = tx_beat ? (lct_tx ? {staged_n[3:2], sym_step} : comm_direct) : staged_n;
-    wire [15:0] start_mod = mod2_selected(c_v5[1:0], comm_start) ? c_mod2 : c_mod;
-    wire [2:0] start_tlt = {c_t2 < start_mod, c_t1 < start_mod, c_t0 < start_mod};
+    wire [2:0] start_tlt = mod2_selected(c_v5[1:0], comm_start) ? tlt_m2 : tlt_m1;
     wire [2:0] start_bits = {start_tlt[2] & (c_t2 <= ph_f), start_tlt[1] & (c_t1 <= ph_f),
                              ~c_t0src & start_tlt[0] & (c_t0 <= ph_f)};
 

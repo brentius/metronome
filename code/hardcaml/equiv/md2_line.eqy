@@ -39,7 +39,15 @@ rename -unescape */w:g_lct.lct_st */w:g_lct.lct_q
 # cross_k and next_k cones read the unmatched comparator `_451` and bypass the `over` cut, while the
 # gold cones read the free `over` input. EQY then reports false counterexamples in exactly those
 # partitions (CI run 47983099211: nx.0, next_k.0, hold, cross_k.0/1/2). Leaving `over` unmatched
-# makes both sides compute it from the matched n and eff_mod cuts.
+# makes both sides compute it from the matched n cut and the modulus select.
+#
+# eff_mod, tlt, start_tlt (v5 timing, report 7.5 Option B): src/md2_line.v, the Hardcaml twin
+# (lib/md2_line.ml) and proxy/md2_line_hc_proxy.v all compare the taps against both moduli
+# (tlt_m1, tlt_m2) and select by eff_m2 (tlt) or by the starting symbol (start_tlt). With the same
+# structure and names on both sides these nets match by name like any other, so the earlier
+# gold-nomatch eff_mod*/tlt* rules and the splitcells on tlt/start_tlt (needed while the gate still
+# compared the taps against eff_mod) are gone. Report 7.7: --self (with --eqy-negative) and --proxy
+# prove every partition with no partition warnings on the positive runs (2026-12-08).
 [match *]
 gold-nomatch c_*
 gold-nomatch tk*

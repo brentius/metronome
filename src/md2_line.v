@@ -127,7 +127,8 @@ module md2_line #(
     wire        start  = edg & arm & ~run;
     wire        accept = edg & run & ren & (~c_wen | inwin);
     wire [16:0] n      = {1'b0, ph} + {1'b0, c_inc};
-    wire [15:0] eff_mod = mod2_selected(c_v5[1:0], {committed[3], committed[1:0]}) ? c_mod2 : c_mod;
+    wire        eff_m2  = mod2_selected(c_v5[1:0], {committed[3], committed[1:0]});
+    wire [15:0] eff_mod = eff_m2 ? c_mod2 : c_mod;
     wire        over   = (n >= {1'b0, eff_mod});
     wire [16:0] nxw    = n - {1'b0, eff_mod};
     wire [15:0] nx     = over ? nxw[15:0] : n[15:0];
@@ -148,7 +149,11 @@ module md2_line #(
     assign tk[0] = c_t0;
     assign tk[1] = c_t1;
     assign tk[2] = c_t2;
-    wire [2:0] tlt = {c_t2 < eff_mod, c_t1 < eff_mod, c_t0 < eff_mod};
+    // v5 timing: tap-below-modulus compares use configuration only, so compare against both moduli and
+    // select afterwards (the start path's symbol-dependent select no longer feeds 16-bit comparators).
+    wire [2:0] tlt_m1 = {c_t2 < c_mod,  c_t1 < c_mod,  c_t0 < c_mod};
+    wire [2:0] tlt_m2 = {c_t2 < c_mod2, c_t1 < c_mod2, c_t0 < c_mod2};
+    wire [2:0] tlt = eff_m2 ? tlt_m2 : tlt_m1;
 
     // hold (3.2a): stall while tap HTAP would be crossed and the pin does not read HLVL
     wire [15:0] th     = (c_htap == 2'd0) ? c_t0 : ((c_htap == 2'd1) ? c_t1 : c_t2);
@@ -317,8 +322,7 @@ module md2_line #(
     wire [3:0] comm_direct = {staged_n[3:1], tx_bit};
     wire [3:0] comm_start = !tx_start ? staged_n : lct_tx ? {staged_n[3:2], sym_start} : comm_direct;
     wire [3:0] comm_beat  = !tx_beat  ? staged_n : lct_tx ? {staged_n[3:2], sym_step}  : comm_direct;
-    wire [15:0] start_mod = mod2_selected(c_v5[1:0], {comm_start[3], comm_start[1:0]}) ? c_mod2 : c_mod;
-    wire [2:0] start_tlt = {c_t2 < start_mod, c_t1 < start_mod, c_t0 < start_mod};
+    wire [2:0] start_tlt = mod2_selected(c_v5[1:0], {comm_start[3], comm_start[1:0]}) ? tlt_m2 : tlt_m1;
 
     always @(posedge clk) begin
         if (!rst_n) begin

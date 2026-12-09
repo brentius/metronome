@@ -263,14 +263,20 @@ let create ?(has_lct = true) (i : Signal.t I.t) : Signal.t O.t =
   let start = named "start" (edg &: arm_q &: ~:run_q) in
   let accept = named "accept" (edg &: run_q &: ren_q &: (~:c_wen |: inwin)) in
   let n = named "n" (uresize ph_q 17 +: uresize c_inc 17) in
-  let eff_mod = named "eff_mod" (mux2 (mod2_selected committed_q) c_mod2 c_mod) in
+  let eff_m2 = named "eff_m2" (mod2_selected committed_q) in
+  let eff_mod = named "eff_mod" (mux2 eff_m2 c_mod2 c_mod) in
   let over = named "over" (n >=: uresize eff_mod 17) in
   let nxw = named "nxw" (n -: uresize eff_mod 17) in
   let nx = named "nx" (mux2 over nxw.:[15, 0] n.:[15, 0]) in
   (* function crossing: tap at t crossed by this cycle's advance from p to x *)
   let crossing t ~p ~x ~o = mux2 o (t >: p |: (t <=: x)) (p <: t &: (t <=: x)) in
   let tk = [| c_t0; c_t1; c_t2 |] in
-  let tlt = Array.map tk ~f:(fun t -> t <: eff_mod) in
+  (* v5 timing (report 7.5 Option B): compare the taps against both moduli in parallel and
+     select by eff_m2, so the tap compares no longer wait for the modulus mux *)
+  let tlt_m1 = named "tlt_m1" (concat_msb [ c_t2 <: c_mod; c_t1 <: c_mod; c_t0 <: c_mod ]) in
+  let tlt_m2 = named "tlt_m2" (concat_msb [ c_t2 <: c_mod2; c_t1 <: c_mod2; c_t0 <: c_mod2 ]) in
+  let tlt_v = named "tlt" (mux2 eff_m2 tlt_m2 tlt_m1) in
+  let tlt = [| tlt_v.:(0); tlt_v.:(1); tlt_v.:(2) |] in
   (* ------------------------------------------------------------ hold *)
   (* (htap == 0) ? t0 : (htap == 1) ? t1 : t2  -- Hardcaml mux repeats the last entry for 3 *)
   let th = named "th" (mux c_htap [ c_t0; c_t1; c_t2 ]) in
@@ -482,12 +488,7 @@ let create ?(has_lct = true) (i : Signal.t I.t) : Signal.t O.t =
   in
   (* function start_bits, applied to the final phase ph_f against the modulus of the
      symbol the start commits *)
-  let start_mod = named "start_mod" (mux2 (mod2_selected comm_start) c_mod2 c_mod) in
-  let start_tlt =
-    named
-      "start_tlt"
-      (concat_msb [ c_t2 <: start_mod; c_t1 <: start_mod; c_t0 <: start_mod ])
-  in
+  let start_tlt = named "start_tlt" (mux2 (mod2_selected comm_start) tlt_m2 tlt_m1) in
   let start_bits =
     concat_msb
       [ start_tlt.:(2) &: (c_t2 <=: ph_f)

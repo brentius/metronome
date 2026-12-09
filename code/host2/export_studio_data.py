@@ -11,8 +11,10 @@ The page's HTML, CSS and JavaScript are hand-maintained in docs/studio/index.htm
 * LCT tables and addresses      code/host2/metronome2_tools/v5_tables.py
 * scenario bindings/stimulus    code/tests/lockstep_v2/test_v5_features.py (builders only, nothing is simulated)
 * golden LCT traces             sim/reference/metronome2/line.py (the cycle model's own Line class)
-* RTL waveforms and decodes     data/raw/v5_demos_20261207/rtl/ (VCDs, sigrok-cli logs, summaries)
+* RTL waveforms and decodes     data/raw/v5_optb_verify_20261208/v5_demos/rtl/ (VCDs, sigrok-cli logs, summaries)
 * campaign and status claims    data/processed/, data/raw/sigrok_*, wiki/ (each quoted claim is re-checked)
+* CI and formal claims          data/raw/hardcaml_ci_48085480752/, data/raw/v5_nec_nominal_20261208/,
+                                data/raw/asiclib_v5_optb_20261208/, formal/asiclib_v5/
 
 data/ is Git-ignored, so this needs the local evidence folders. Needs Python 3.12+ and pytest (imported by the
 scenario module). Output is deterministic: no timestamps, no absolute paths.
@@ -35,9 +37,19 @@ for _p in (ROOT / "code" / "host2", ROOT / "sim" / "reference", ROOT / "code" / 
     sys.path.insert(0, str(_p))
 
 PAGE = ROOT / "docs" / "studio" / "index.html"
-RTL = "data/raw/v5_demos_20261207/rtl"
+OPTION_B = "data/raw/v5_optb_verify_20261208"
+OPTION_B_REV = "Option B working tree over b48b735, 2026-12-08/09"
+RTL = f"{OPTION_B}/v5_demos/rtl"
 DEMO_REPORT = "data/processed/v5_demos_20261207/report.md"
 GDS_REPORT = "data/processed/v5_gds_prep_20261207/report.md"
+V4_REGS_REPORT = "data/processed/v5_final_v4_regs_20261208/report.md"
+NEC_REPORT = "data/processed/v5_nec_nominal_20261208/report.md"
+NEC_SUMMARY = "data/raw/v5_nec_nominal_20261208/rtl/v5_nec_ir_nominal_summary.json"
+LEAN_REPORT = "data/processed/asiclib_v5_20261208/report.md"
+LEAN_3B_REPORT = "data/processed/asiclib_v5_phase3b_20261208/report.md"
+LEAN_DIR = "formal/asiclib_v5/lean/MetronomeV5"
+LEAN_OPTION_B = "data/raw/asiclib_v5_optb_20261208"
+HC_CI_LOG = "data/raw/hardcaml_ci_48085480752/gh_run_48085480752.log"
 SIGROK_SUMMARY = "data/processed/sigrok_20261207/summary.json"
 SIGROK_RUN1 = "data/raw/sigrok_20261207/run1/manifest.json"
 SIGROK_FIX4 = "data/raw/sigrok_20261207_fix4/manifest.json"
@@ -446,10 +458,12 @@ def build_waves(binds):
 TIERS = [
     ["v5-sigrok", "v5 RTL + sigrok-cli", "Full-chip Icarus RTL in lockstep with the cycle model; the RTL pin VCD decoded by stock sigrok-cli."],
     ["v5-rtl", "v5 RTL lockstep", "Full-chip Icarus RTL in lockstep with the cycle model; checked by in-repository decoders or SPI read-back."],
-    ["v4-on-v5", "v4 regression on earlier v5 tree", "v4 behaviour re-run on the v5 tree before the final Prototype B freeze-flop split (RTL, compiler or model as stated). Not re-run on the final RTL."],
+    ["v4-on-v5", "v4 regression on 8b6f491", "v4 behaviour tested on 8b6f491. The Option B rerun is pending."],
+    ["v5-formal", "v5 formal (Lean / Yosys / EQY)", "Bounded Lean theorems over the generated Option B model, and line-unit equivalence checks with the revisions shown."],
+    ["v5-phys", "v5 synthesis and place and route", "Local synthesis, the failed GDS CI runs, and the Option B wire-limit estimates."],
     ["campaign", "50-family campaign (v4 RTL)", "Transmit-waveform campaign decoded by sigrok-cli on RTL baseline 1b9257d. Not re-run on v5."],
     ["v4-qual", "v4 physical / formal", "Earlier qualification of v4 netlists and RTL. It does not carry over to v5."],
-    ["pending", "Pending / not claimed", "No v5 evidence yet. Listed so the gaps are visible."],
+    ["pending", "Pending checks", "Option B CI, reruns and hardware checks awaiting results."],
 ]
 
 
@@ -458,17 +472,131 @@ def row(tier, name, status, result, source, rev, kind=""):
             "kind": kind}
 
 
+def build_v4_regressions(out: list):
+    quoted(V4_REGS_REPORT, "`8b6f4919b2caebdee1c33b1406654b3f45b2e633`",
+           "**421 passed, 0 failed, 0 errors, 1 skipped, 1 xfailed**",
+           "**2,106,803 cycles against the reference model with 0 mismatches**",
+           "| `openocd` | 3 | 0 | 0 | 0 |", "| `scorec` + `score_lib` | 365 | 1 | 1 | 0 |",
+           "| `fw_auto_learn` | 45 | 0 | 0 | 0 |", "| `flagship_demos_v4` | 8 | 0 | 0 | 0 |", "`0x4d455401`")
+    quoted(EVIDENCE_MD, "v4 regressions on `8b6f491`", "**421 passed, 0 failed, 1 skipped, 1 xfailed**")
+    for name, result, kind in (
+            ("v4 regression totals", "421 passed, 0 failed, 1 skipped and 1 xfailed. 2,106,803 full-chip RTL cycles across 11 simulations, 0 mismatches. Option B rerun pending.", "suite"),
+            ("JTAG TAP driven by unmodified OpenOCD", "3/3 passed; IDCODE 0x4D455401; 235,260 full-chip RTL cycles, 0 pin mismatches.", "protocol"),
+            ("Score compiler and protocol library suites", "365 passed, 1 skipped (slow Wiegand, passes when run separately), 1 xfailed (HDLC stuffing gap G6); 960,820 RTL cycles in 6 compiled cases, 0 mismatches.", "suite"),
+            ("Auto-learning firmware (UART / Manchester)", "45/45 passed. This suite is cycle model only; its RTL runs are in the flagship row.", "protocol"),
+            ("Flagship demos: learner and tri-protocol hub", "8/8 passed: 4 model and 4 RTL runs (910,723 cycles, 0 mismatches), including UART + SPI + Manchester at once.", "protocol")):
+        out.append(row("v4-on-v5", name, "PASS", result, V4_REGS_REPORT, "8b6f491, 2026-12-08", kind))
+
+
+def build_nec_nominal(out: list):
+    quoted(NEC_REPORT, "| Tests | 2 passed, 0 failed, 0 skipped", "| Cycles, model | 4,470,353 |",
+           "| Cycles, full-chip Icarus RTL | 4,470,353 |", "`0x59` / `0x16` (inverses `0xA6` / `0xE9`)",
+           "no 38 kHz carrier", "`b48b7359cb1f4aa419124a6a2ce85de8993dfdf9`")
+    s = read_json(NEC_SUMMARY)
+    require(s["source"] == "rtl" and s["cycles"] == 4470353 and s["mismatches"] == 0, f"{NEC_SUMMARY}: unexpected run")
+    out.append(row("v5-sigrok", "NEC infrared TX at nominal 562.5 us timing", "PASS",
+                   "sigrok ir_nec: address 0x59/0xA6, command 0x16/0xE9. Unit 33,750 cycles. 4,470,353 cycles on model "
+                   "and full-chip RTL, 0 pin mismatches, 0 core instructions. Baseband active-high envelope, no 38 kHz "
+                   "carrier.", NEC_REPORT, "b48b735, 2026-12-08", "protocol"))
+
+
+def build_formal(out: list):
+    quoted(LEAN_REPORT, "All 8,267 cycles", "theorem tmmask_end_to_end", "There is no `sorryAx` or `Classical.choice`")
+    quoted(LEAN_3B_REPORT, "`MetronomeV5.Mod2.mod2_end_to_end`", "`MetronomeV5.Lct.lct_end_to_end`",
+           "## Option B regeneration", "14,335 / 412 / 330", "All 36,100 pin rows matched across the 7 pins")
+    manifest_rel = f"{LEAN_DIR}/Model.manifest.json"
+    model_sha = read_json(manifest_rel)["source_sha256"]
+    quoted(LEAN_3B_REPORT, f"`{model_sha}`")
+    quoted(f"{LEAN_OPTION_B}/model_stats.txt", f"new {model_sha}", "nodes 14331 -> 14335",
+           "state names 2733; memories 3", "register_bits 3887")
+    quoted(f"{LEAN_OPTION_B}/lake_build.log.out", "Build completed successfully (67 jobs).")
+    quoted(f"{LEAN_OPTION_B}/lake_build.log", "exit=0")
+    quoted(f"{LEAN_OPTION_B}/crosscheck_stimulus.log", "MATCH")
+    quoted(f"{LEAN_OPTION_B}/crosscheck_phase3b.log", "MATCH")
+    quoted(f"{LEAN_OPTION_B}/rtl_equiv.time.log", "exit=0")
+    skip_log = quoted(f"{LEAN_OPTION_B}/rtl_equiv.stdout.log", "SKIPPED (memories, 0.0 s)")
+    for name in ("Tmmask", "TmmaskProof", "Mod2", "Mod2Proof", "Lct", "LctProof"):
+        require(not re.search(r"\b(sorry|admit)\b", read(f"{LEAN_DIR}/{name}.lean")), f"{name}.lean has a proof hole")
+    quoted(EVIDENCE_MD, "`asiclib rtl-equiv` ran and exited 0 with `SKIPPED (memories, 0.0 s)`", "**36,100** cycles")
+    rev = "Option B model, ASIClib 2cc9169, 2026-12-08"
+    for name, result, src in (
+            ("Lean: TMMASK at the chip pins", "An early follower edge flags TAPMISS exactly when TMMASK = 0; 8,267 cycles; a model of RTL with TMMASK deleted fails the check.", f"{LEAN_DIR}/TmmaskProof.lean"),
+            ("Lean: MOD2 pulse lengths at the chip pins", "Four 8-cycle pulses with MOD2 off, four 13-cycle pulses with it on; no core program.", f"{LEAN_DIR}/Mod2Proof.lean"),
+            ("Lean: line-coding loopback and LCTERR", "Stuffed NRZI receives 0xFE; the illegal stream receives 0x7E and LCTERR reads 0x02, 0x02, then 0x00 after clearing it; no core program.", f"{LEAN_DIR}/LctProof.lean")):
+        out.append(row("v5-formal", name, "PASS", result + " Bounded proof on the generated model, 0 sorry/admit.",
+                       src, rev, "theorem"))
+    out.append(row("v5-formal", "Option B Lean build and Python cross-checks", "PASS",
+                   "67 Lean jobs, exit 0, clean axiom audit. 14,335 IR nodes, 2,733 register fields, 3 memories, 3,887 "
+                   "register bits. Phase 3A (8,267 cycles) and Phase 3B (36,100 cycles across 7 pins, 0 core instructions) "
+                   f"matched byte for byte. Model source SHA-256 {model_sha}.", LEAN_3B_REPORT, rev, "model"))
+    out.append(row("v5-formal", "ASIClib rtl-equiv", "SKIPPED",
+                   "Ran and exited 0 with SKIPPED (memories, 0.0 s). ASIClib 2cc9169 skips designs with SRAM memories "
+                   "or clock gates. RTL-to-model fidelity rests on the generator and Python cross-checks.",
+                   skip_log, rev, "equivalence"))
+
+    log = read(HC_CI_LOG)
+    emitted = [ln for ln in log.splitlines() if ln.startswith("hardcaml\t") and "[PASS] mutant " in ln]
+    require(len(emitted) == 8, f"{HC_CI_LOG}: expected 8 rejected mutants in the hardcaml job, got {len(emitted)}")
+    quoted(HC_CI_LOG, "[PASS] gold == gate (emitted/md2_line_hc.v)", "Found 278 $equiv cells",
+           "99/99 partitions proved")
+    quoted(EVIDENCE_MD, "Hardcaml Linux CI, run `48085480752`", "**278/278** `$equiv` cells", "**99/99** partitions")
+    out.append(row("v5-formal", "Hardcaml twin of md2_line equals the RTL", "PASS",
+                   "Linux CI run 48085480752: OCaml 5.2 build, Cyclesim and Score tests, golden diff; src/md2_line.v == "
+                   "emitted Verilog, Yosys 278/278 equiv cells, 8/8 mutants rejected, EQY 99/99 partitions, 0 warnings. "
+                   "Line unit only.", HC_CI_LOG, "b48b735, 2026-12-08", "equivalence"))
+    quoted(GDS_REPORT, "578/578 `$equiv` cells proven", "603/603 proven", "rejected: 11 unproven",
+           "**2-state equivalence scope:**", "EQY 112/112", "EQY 105/105", "EQY warnings: 0 in the positive runs")
+    out.append(row("v5-formal", "Option B md2_line equals b48b735 on defined 2-state inputs", "PASS",
+                   "Yosys proved 578/578 cells with HAS_LCT=0 and 603/603 with HAS_LCT=1. The negative control left "
+                   "11 unproven. In 4-state evaluation with unknown MOD2_SEL and both moduli above the taps, baseline "
+                   "tlt can be 3'bxxx and Option B gives 3'b111. xinit passed 25/25.",
+                   GDS_REPORT, OPTION_B_REV, "equivalence"))
+    out.append(row("v5-formal", "Option B Hardcaml local self and proxy checks", "PASS",
+                   "438 directed checks. Self: Yosys 610/610, EQY 112/112 and negative control rejected. Proxy: "
+                   "Yosys 536/536, EQY 105/105. Both killed 8/8 mutants with 0 positive EQY warnings. Score check passed.",
+                   GDS_REPORT, OPTION_B_REV, "equivalence"))
+
+
+def build_physical(out: list):
+    quoted(GDS_REPORT, "`47983099250`", "**0.219 mV**", "**0.188 mV**", "**−1.2356**", "+4.2210", "+5.6373",
+           "**No violator launches from any `frz` copy or from `frzd`.**", "**All 226 are")
+    quoted(EVIDENCE_MD, "Interim physical results, `gds` CI run `47983099250`")
+    rev = "8b6f491, CI run 47983099250, 2026-12-08"
+    for name, result in (
+            ("v5 IR drop with the SRAM power-grid view", "Both nets fully connected; worst 0.219 mV VPWR, 0.188 mV VGND (default sources and activity)."),
+            ("v5 routed layout checks", "Netgen LVS clean, routing DRC 0, antenna 0, max slew and capacitance 0, hold met. 226 Magic overlap warnings inside SRAM obstructions. One clock-leaf fanout violation. Precheck not run."),
+            ("v5 setup at 16.667 ns, typical and fast corners", "nom_typ +4.221 ns, nom_fast +5.637 ns. No violation on the replicated freeze flops. nom_slow failed with 12 violations and worst slack -1.236 ns.")):
+        out.append(row("v5-phys", name, "PASS", result, GDS_REPORT, rev, "physical"))
+    out.append(row("v5-phys", "v5 local synthesis replica", "PASS",
+                   "Yosys 0.70+190 replica: check reports 0 problems, 2,462 latch cells, 11 replicated "
+                   "freeze flops, 359,574 µm² before placement.", GDS_REPORT, "8b6f491 RTL, 2026-12-08", "synthesis"))
+    quoted(GDS_REPORT, "**−1.2288 / −11.930 / 30 (30)**", "**69 / 2221 / 247**", "**15 / 15 / 15**",
+           "**488,395 µm² / 51.84 %**", "0.480 / 0.192 mV", "0 DRC after 10 iterations",
+           "40 of 64 fF", "0.76 of 1.0 ns")
+    out.append(row("v5-phys", "GDS CI 48085480881 at 60 MHz", "FAILED",
+                   "Wire limit 0. Slow setup worst slack −1.229 ns, TNS −11.930 ns, 30 violations (12 MOD2 fired and "
+                   "18 g_s[0].u.pos[7]). Max-slew violations 2,221 / 247 / 69 (slow/typ/fast) and 15 SRAM A_DOUT max-cap "
+                   "violations (0.074–0.112 pF, limit 0.064 pF). Netgen LVS clean, detailed routing 0 DRC in 10 iterations, "
+                   "IR drop 0.480 mV VPWR / 0.192 mV VGND and standard-cell area 488,395 µm² (51.84%).",
+                   GDS_REPORT, "b48b735, LibreLane 3.1.0rc1, 2026-12-08", "physical"))
+    out.append(row("v5-phys", "Option B global-routing wire limit", "ESTIMATED",
+                   "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH is 150 µm. SRAM A_DOUT capacitance (~40/64 fF) and drive-1 "
+                   "slew (~0.76/1.0 ns) are first-order estimates pending routed STA.",
+                   GDS_REPORT, OPTION_B_REV, "calculated"))
+
+
 def build_evidence():
     out = []
-    v5rev = "b73d84f + uncommitted final v5 RTL (Prototype B), 2026-12-08"
-    prev5rev = "b73d84f + uncommitted pre-Prototype-B v5 tree, 2026-12-07/08"
-    quoted(DEMO_REPORT, "340,882 full-chip RTL cycles", "12/12 pass",
-           "## 3. Re-run on the final RTL after Prototype B", "**32 passed, 2 deselected**")
-    # The rows labelled v5rev hold only while src/ is the RTL that EVIDENCE.md and the report name.
-    for rel in ("src/project.v", "src/md2_core.v"):
-        read(rel)
-        quoted(DEMO_REPORT, f"`{rel}` `{_INPUTS[rel]}`")
-        quoted(EVIDENCE_MD, f"`{rel}` `{_INPUTS[rel]}`")
+    v5rev = OPTION_B_REV
+    option_b_v5_log = quoted(f"{OPTION_B}/lockstep_v5.log", "32 passed, 2 deselected")
+    # The Option B results are tied to the working-tree sources named in section 7.7.
+    for rel in ("src/md2_line.v", "src/project.v", "src/md2_core.v", "src/config.json"):
+        source = read(rel)
+        # Section 7.7 recorded config.json with CRLF and the three Verilog files with LF.
+        evidence_text = source.replace("\n", "\r\n") if rel == "src/config.json" else source
+        evidence_sha = hashlib.sha256(evidence_text.encode("utf-8")).hexdigest()
+        quoted(GDS_REPORT, f"| `{rel}` | `{evidence_sha}`")
+        quoted(EVIDENCE_MD, f"`{rel}` `{evidence_sha}`")
     quoted(SPEC, "four audit counterexamples (14.7) pass Icarus RTL lockstep")
     summaries = {p.name[:-len("_summary.json")]: read_json(f"{RTL}/{p.name}")
                  for p in sorted((ROOT / RTL).glob("v5_*_summary.json"))}
@@ -516,16 +644,11 @@ def build_evidence():
         out.append(row("v5-rtl", "Audit counterexample: " + n[len("v5_audit_"):].replace("_", " "), "PASS",
                        f"RTL behaviour is normative; model corrected to match (SPEC 14.7). {s['cycles']:,} RTL cycles, "
                        "0 pin mismatches.", f"{RTL}/{n}_summary.json", v5rev, "audit"))
+    out.append(row("v5-rtl", "Option B v5 features and audits", "PASS",
+                   "32 passed, 2 deselected (nominal NEC), 9/9 wire-mutation negative controls rejected.",
+                   option_b_v5_log, v5rev, "suite"))
 
-    quoted(EVIDENCE_MD, "v4 regressions, **pre-Prototype-B**")
-    quoted(DEMO_REPORT, "**3 passed** in 277.48 s", "235,260 RTL cycles compared", "**365 passed, 1 skipped, 1 xfailed**",
-           "**45 passed** in 14.49 s", "195,553 cycles, 0 mismatches", "**5 passed, 3 deselected**")
-    for name, result, kind in (
-            ("JTAG TAP driven by unmodified OpenOCD", "3 passed; 235,260 full-chip RTL cycles, 0 pin mismatches.", "protocol"),
-            ("Score compiler and protocol library suites", "365 passed, 1 skipped, 1 xfailed (includes one full-chip Icarus lockstep module).", "suite"),
-            ("Auto-learning firmware (UART / Manchester)", "45 passed. Cycle model only.", "protocol"),
-            ("Tri-protocol hub: UART + SPI + Manchester at once", "4 model scenarios and 1 RTL lockstep run (195,553 cycles, 0 mismatches).", "protocol")):
-        out.append(row("v4-on-v5", name, "PASS", result, DEMO_REPORT, prev5rev, kind))
+    build_v4_regressions(out)
 
     # 50-family sigrok campaign with the 4-case re-run overlaid
     summary = read_json(SIGROK_SUMMARY)
@@ -567,26 +690,35 @@ def build_evidence():
             ("Lean proof of the v4 configuration write port", "Arbiter, write stage, host strobe and address decode, RTL b7b4068 (Yosys adapter trusted).")):
         out.append(row("v4-qual", name, "PASS", result, EVIDENCE_MD, "v4", "physical/formal"))
 
-    quoted(GDS_REPORT, "**−2.016**", "PSM-0069", "Run v5 GDS CI", "**(b) `dlhrq_1` = 2462**",
+    quoted(GDS_REPORT, "**−2.016**", "PSM-0069", "**(b) `dlhrq_1` = 2462**",
            "**Chip area 359574.1632 µm²**", "All 11 `md2_freeze_ff` instances survive")
-    quoted(EVIDENCE_MD, "Hardcaml Linux CI", "`xinit` flop inventory and power-up simulations", "**11/11 KILLED**",
-           "**25 passed**")
-    quoted(SPEC, "No v5 gate-level, synthesis, timing or hardware evidence exists yet.")
-    quoted(DEMO_REPORT, "Not run: the nominal-timing NEC case")
-    out.append(row("v5-rtl", "xinit flop inventory & 24 power-up simulations", "PASS",
-                   "25 passed (275.51 s): 188 reset + 11 no-reset storage cells all classified, 3,047 storage paths, "
-                   "0 fallback paths; mutate_v3.py 11/11 KILLED (443 s).", EVIDENCE_MD, v5rev, "structural/rtl"))
-    for name, result, src in (
-            ("v5 GDS hardening, DRC, LVS, precheck", "Not run. The SRAM power-corridor fix is checked locally only.", GDS_REPORT),
-            ("v5 post-route timing at 60 MHz", "Unverified. The template-CI v4 baseline (run 47935691546) had -2.016 ns slow-corner setup and stopped at IRDropReport; whether v5's replicated freeze flops close it is unknown.", GDS_REPORT),
-            ("v5 gate-level and SDF simulation", "No evidence.", SPEC),
-            ("v5 synthesis sign-off", "Local Yosys replica of the final RTL only (2,462 latch cells, 11 replicated freeze flops, 359,574 um2, about +8% area vs v4 replica). Not a CI or routed result.", GDS_REPORT),
-            ("Hardcaml compile, Cyclesim and emitted-Verilog equivalence", "Linux CI not yet run. Local checks use a hand-transcribed proxy.", EVIDENCE_MD),
-            ("v4 regressions on the final v5 RTL", "OpenOCD, Score suites, auto-learner and tri-protocol hub were last run before the Prototype B split.", EVIDENCE_MD),
-            ("v5 formal proofs (Lean / ASIClib)", "No v5 proof evidence. Existing proofs and the ASIClib benchmark are on v4 or earlier.", EVIDENCE_MD),
-            ("NEC IR at nominal 562.5 us timing on RTL", "Not run (model and sigrok evidence only).", DEMO_REPORT),
-            ("Silicon, FPGA or RP2350 board measurement", "None exists for any row on this page.", EVIDENCE_MD)):
-        out.append(row("pending", name, "PENDING", result, src, "v5", "gap"))
+    lockstep_summary = quoted(f"{OPTION_B}/lockstep_v2_optb/summary.txt", "27/27 PASSED", "16 serial + 4 + 4 + 3",
+                              _INPUTS["src/md2_line.v"])
+    out.append(row("v5-rtl", "Option B v2 to v4 lockstep", "PASS", "27/27 passed (16 serial + 4+4+3 sharded).",
+                   lockstep_summary, v5rev, "suite"))
+    quoted(GDS_REPORT, "`lint.log` | 3 passed", "`xinit.log` | 25 passed", "`cfgsplit_cdc.log` | 14 passed",
+           "`mutate_v3_stdout.log` | 11/11 mutants KILLED")
+    out.append(row("v5-rtl", "Option B lint, power-up, CDC and mutation tests", "PASS",
+                   "Verilator lint 3 passed, 0 %Warning. Config split/CDC 14 passed. xinit 25/25, including inventory "
+                   "and 24 power-up simulations. mutate_v3.py killed 11/11 mutants.", GDS_REPORT, v5rev, "structural/rtl"))
+    out.append(row("v5-rtl", "Option B model and replay tests", "PASS",
+                   "code/tests/md2 plus test_judge_replay.py passed 106. The cycle-model quick replay passed 7/7.",
+                   EVIDENCE_MD, v5rev, "model"))
+    build_nec_nominal(out)
+    build_formal(out)
+    build_physical(out)
+    quoted(EVIDENCE_MD, "Option B `nom_slow` setup closure at 60 MHz", "Tiny Tapeout `precheck` (full-GDS DRC/LVS)",
+           "Routed `gl_test` and SDF simulation", "Post-GDS `rtl_eq_netlist`", "Option B Hardcaml Linux CI",
+           "Option B v4 regression and nominal NEC reruns", "Silicon and RP2350 board bring-up")
+    for name, result in (
+            ("Option B slow-corner setup at 60 MHz", "Awaiting routed GDS CI and STA. The two earlier CI results are under v5 synthesis and place and route."),
+            ("Option B Tiny Tapeout precheck", "Full-GDS DRC and LVS on the Option B layout."),
+            ("Option B routed gl_test and SDF", "Tiny Tapeout gate smoke and SDF simulation on the new netlist."),
+            ("Option B post-GDS rtl_eq_netlist", "Formal equivalence check against the routed Option B netlist."),
+            ("Option B Hardcaml Linux CI", "OCaml build, dune runtest and equivalence of newly emitted md2_line_hc.v."),
+            ("Option B v4 regression and nominal NEC reruns", "The earlier v4 regression used 8b6f491 and the earlier nominal NEC run used b48b735."),
+            ("Silicon and RP2350 board measurements", "Awaiting hardware evidence.")):
+        out.append(row("pending", name, "PENDING", result, EVIDENCE_MD, v5rev, "gap"))
     return out, {"scenarios": len(demos), "cycles": total, "audits": len(audits), "campaign": counts}
 
 
@@ -597,11 +729,12 @@ def build() -> dict:
     waves = build_waves(binds)
     evidence, totals = build_evidence()
     quoted(SPEC, "Configuration latch bits grow from 2,112 to 2,468")
-    quoted(f"{RTL}/test_logs/git_head.txt", "b73d84f")
-    quoted(f"{RTL}/test_logs/tool_versions.txt", "Icarus Verilog version 14.0", "sigrok-cli 0.8.0-git-f44dd91")
+    quoted(GDS_REPORT, "(HEAD `b48b735` plus uncommitted edits", "Icarus Verilog 14.0 (devel)")
+    quoted(EVIDENCE_MD, "sigrok-cli 0.8.0-git-f44dd91")
     return {
-        "meta": {"clock_hz": 60_000_000, "cycle_ps": 16667, "head": "b73d84f",
-                 "tree": "uncommitted v5 working tree (final RTL, Prototype B)", "run": "2026-12-08",
+        "meta": {"clock_hz": 60_000_000, "cycle_ps": 16667, "head": "b48b735",
+                 "tree": "Option B working tree",
+                 "run": "2026-12-08",
                  "icarus": "Icarus Verilog 14.0 (devel)", "sigrok": "sigrok-cli 0.8.0-git-f44dd91",
                  "inputs": dict(sorted(_INPUTS.items()))},
         "arch": {"latch_bits": 2468, "latch_cells": 2462},

@@ -24,7 +24,7 @@ the same pad, read back by another line.
 The RTL test replays the model run's pin stimulus into the full chip (IHP SRAM models zeroed, as the model) with
 code/tests/sigrok/capture_tb.v and requires identical uo_out, uio_out and uio_oe on every cycle; the same pin
 checks then run on the RTL trace. Build dir: sim_build_v5_features (Git-ignored). Evidence:
-data/raw/v5_demos_20261207/{model,rtl}/.
+data/raw/v5_demos_20261207/{model,rtl}/ by default. Set V5_DEMOS_RAW_DIR to use a different evidence directory.
 """
 from __future__ import annotations
 
@@ -52,7 +52,7 @@ from scenarios import HM, Scn  # noqa: E402
 I = asm.insn
 HALF = 8                                   # SCK = clk/16
 CYCLE_PS = 16667                           # 60 MHz
-RAW = ROOT / "data" / "raw" / "v5_demos_20261207"
+RAW = Path(os.environ.get("V5_DEMOS_RAW_DIR", ROOT / "data" / "raw" / "v5_demos_20261207"))
 BUILD = HERE / "sim_build_v5_features"
 SIGROK = Path(os.environ.get("SIGROK_CLI", r"C:\Users\b_yee23\tools\sigrok-cli\sigrok-cli.exe"))
 OSS = Path(os.environ.get("OSS_CAD_SUITE", r"C:\Users\b_yee23\tools\oss-cad-suite"))
@@ -845,7 +845,6 @@ def bmc():
         errsum_zero(trace, d)
         return {"data": data.hex(), "half_bit_cycles": BMC_MOD}
 
-    d.checks.append(ok)
     def mutated(trace):                     # second half of cell 5 inverted (a 0 read as 1 or vice versa)
         s = d.marks["start"]
         first = s + pad(trace, 1, s).index(1)

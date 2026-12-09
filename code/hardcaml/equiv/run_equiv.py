@@ -16,7 +16,7 @@ md2_line/UNKNOWN after --setup), not md2_line/status; each partition's verdict i
 strategies/<partition>/sby/status. A native run counts as PASS (or FAIL) only when exit code (0 or 2),
 verdict file, logged DONE line and partition statuses all agree; anything else is an error.
 
-Steps, all from this directory (code/hardcaml/equiv):
+Steps, in a temporary workspace for each invocation:
   1. build/md2_line_hc.v <- the gate;
   2. yosys -s check_equiv.ys          must PASS (exit 0, "Equivalence successfully proven");
   3. for each mutant in MUTANTS: build/md2_line_mutant.v <- src/md2_line.v with one injected bug,
@@ -32,12 +32,12 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 GOLD = ROOT / "src" / "md2_line.v"
-BUILD = HERE / "build"
 
 # (name, exact text in src/md2_line.v, replacement): each is a real behavioural change
 MUTANTS = [
@@ -70,8 +70,8 @@ def make_gate(text: str) -> str:
     return gate
 
 
-def run(cmd, log: Path) -> tuple[int, str]:
-    p = subprocess.run(cmd, cwd=HERE, capture_output=True, text=True)
+def run(cmd, log: Path, workspace: Path) -> tuple[int, str]:
+    p = subprocess.run(cmd, cwd=workspace, capture_output=True, text=True)
     out = p.stdout + p.stderr
     log.write_text(out, encoding="utf-8")
     return p.returncode, out
@@ -108,11 +108,24 @@ def eqy_targets(work: Path) -> list[Path]:
     parts = eqy_partitions(work)
     if not tfile.is_file() or not parts or len(parts) != len(set(parts)):
         return []
-    targets = [work / line.strip() for line in tfile.read_text(encoding="utf-8").splitlines() if line.strip()]
-    tnames = [t.parent.parent.name for t in targets]
-    if len(targets) != len(parts) or len(tnames) != len(set(tnames)) or set(tnames) != set(parts):
-        return []
-    return targets
+    remaining = set(parts)
+    targets = []
+    root = work.resolve()
+    for line in tfile.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        relative = Path(line.strip())
+        if relative.anchor or len(relative.parts) != 4:
+            return []
+        part = relative.parts[1]
+        if relative.parts != ("strategies", part, "sby", "status") or part not in remaining:
+            return []
+        target = work / relative
+        if target.resolve() != root / relative:
+            return []
+        remaining.remove(part)
+        targets.append(target)
+    return [] if remaining else targets
 
 
 def read_status(path: Path) -> str:
@@ -123,6 +136,10 @@ def read_status(path: Path) -> str:
 
 
 EQY_JOB_VERDICTS = ("PASS", "FAIL", "UNKNOWN", "ERROR", "TIMEOUT")
+DONE_LINE = re.compile(
+    r"^(EQY|SBY)\s+\d+:\d+:\d+\s+\[([^\]]+)\]\s+"
+    r"DONE \((PASS|FAIL|UNKNOWN|ERROR|TIMEOUT), rc=(\d+)\)\s*$"
+)
 
 
 def eqy_job_status(work: Path) -> str:
@@ -133,11 +150,15 @@ def eqy_job_status(work: Path) -> str:
     return found[0] if len(found) == 1 else "ERROR"
 
 
-def logged_done(out: str, tool: str | None = None) -> tuple[str, int] | None:
-    """The last '<tool> ... DONE (<verdict>, rc=<n>)' line printed (or any DONE line if tool is None)."""
-    prefix = rf"(?m)^\s*{re.escape(tool)}\b[^\r\n]*" if tool else ""
-    done = re.findall(rf"{prefix}DONE \((\w+), rc=(\d+)\)", out)
-    return (done[-1][0], int(done[-1][1])) if done else None
+def logged_done(out: str, tool: str, expected_job: str | None = None) -> tuple[str, int] | None:
+    """Read the last complete DONE line from the tool and verify its job name."""
+    for line in reversed(out.splitlines()):
+        match = DONE_LINE.fullmatch(line)
+        if match and match[1] == tool:
+            if expected_job is None or match[2] == expected_job:
+                return match[3], int(match[4])
+            return None
+    return None
 
 
 def classify_partitions(statuses: list[str]) -> str:
@@ -158,7 +179,7 @@ def native_verdict(work: Path, rc: int, out: str) -> tuple[str, str]:
     targets = eqy_targets(work)
     statuses = [read_status(t) for t in targets]
     parts = classify_partitions(statuses)
-    done = logged_done(out, "EQY")
+    done = logged_done(out, "EQY", expected_job=work.name)
     has_proved = "Successfully proved designs equivalent" in out
     has_failed = "Failed to prove equivalence" in out or "Could not prove equivalence" in out
     detail = (f"EQY exit {rc}, job {job}, log DONE {done[0] + ', rc=' + str(done[1]) if done else None}, "
@@ -183,7 +204,7 @@ def eqy_without_make(targets: list[Path], jobs: int, log: Path) -> list[str]:
         process = subprocess.run(["sby", "-f", config], cwd=strategy, capture_output=True, text=True)
         sby_out = process.stdout + process.stderr
         file_status = read_status(strategy / partition / "status")
-        done = logged_done(sby_out, "SBY")
+        done = logged_done(sby_out, "SBY", expected_job=partition)
         if process.returncode == 0 and file_status in ("PASS", "FAIL") and done == (file_status, 0):
             status = file_status
         else:
@@ -212,8 +233,29 @@ def main():
     ap.add_argument("--jobs", type=int, default=os.cpu_count() or 4)
     a = ap.parse_args()
 
-    BUILD.mkdir(exist_ok=True)
-    gold = GOLD.read_text(encoding="utf-8")
+    # Preserve explicit tool paths relative to the checked-in harness directory.
+    for option in ("yosys", "eqy_bin"):
+        executable = getattr(a, option)
+        if Path(executable).name != executable:
+            setattr(a, option, str(HERE / executable))
+
+    with tempfile.TemporaryDirectory(prefix="md2_equiv_") as tmp:
+        staging = Path(tmp)
+        # Mirror the repository layout so the proof scripts keep their relative include paths.
+        workspace = staging / HERE.relative_to(ROOT)
+        workspace.mkdir(parents=True)
+        src = staging / GOLD.parent.relative_to(ROOT)
+        shutil.copytree(GOLD.parent, src)
+        for name in ("check_equiv.ys", "check_mutant.ys", "md2_line.eqy"):
+            shutil.copyfile(HERE / name, workspace / name)
+        ok = run_checks(a, workspace, src / GOLD.name)
+    sys.exit(0 if ok else 1)
+
+
+def run_checks(a: argparse.Namespace, workspace: Path, gold_path: Path) -> bool:
+    build = workspace / "build"
+    build.mkdir()
+    gold = gold_path.read_text(encoding="utf-8")
     if a.self:
         gate_text, what = make_gate(gold), "self (src/md2_line.v renamed, HAS_LCT=1)"
     elif a.proxy:
@@ -222,27 +264,30 @@ def main():
         gate_text, what = a.gate.read_text(encoding="utf-8"), str(a.gate)
     if not re.search(r"\bmodule\s+md2_line_hc\b", gate_text):
         sys.exit("gate must define module md2_line_hc")
-    (BUILD / "md2_line_hc.v").write_text(gate_text, encoding="utf-8")
+    gate = build / "md2_line_hc.v"
+    gate.write_text(gate_text, encoding="utf-8")
     logs = []
     ok = True
 
-    rc, out = run([a.yosys, "-q", "-l", "build/equiv.log", "-s", "check_equiv.ys"], BUILD / "equiv.stdout")
-    proven = rc == 0 and "Equivalence successfully proven" in (BUILD / "equiv.log").read_text(encoding="utf-8")
-    print(f"[{'PASS' if proven else 'FAIL'}] gold == gate ({what}): yosys exit {rc}; "
-          f"{summary((BUILD / 'equiv.log').read_text(encoding='utf-8'))}")
+    log = build / "equiv.log"
+    rc, _ = run([a.yosys, "-q", "-l", "build/equiv.log", "-s", "check_equiv.ys"],
+                build / "equiv.stdout", workspace)
+    text = log.read_text(encoding="utf-8")
+    proven = rc == 0 and "Equivalence successfully proven" in text
+    print(f"[{'PASS' if proven else 'FAIL'}] gold == gate ({what}): yosys exit {rc}; {summary(text)}")
     ok &= proven
-    logs += [BUILD / "equiv.log"]
+    logs.append(log)
 
     for name, old, new in MUTANTS:
         if gold.count(old) != 1:
             print(f"[FAIL] mutant {name}: anchor text not found exactly once in src/md2_line.v")
             ok = False
             continue
-        (BUILD / "md2_line_mutant.v").write_text(rename_module(gold.replace(old, new), "md2_line_mutant"),
+        (build / "md2_line_mutant.v").write_text(rename_module(gold.replace(old, new), "md2_line_mutant"),
                                                  encoding="utf-8")
-        log = BUILD / f"mutant_{name}.log"
-        rc, out = run([a.yosys, "-q", "-l", str(log.relative_to(HERE)), "-s", "check_mutant.ys"],
-                      BUILD / f"mutant_{name}.stdout")
+        log = build / f"mutant_{name}.log"
+        rc, _ = run([a.yosys, "-q", "-l", str(log.relative_to(workspace)), "-s", "check_mutant.ys"],
+                    build / f"mutant_{name}.stdout", workspace)
         text = log.read_text(encoding="utf-8")
         rejected = rc != 0 and re.search(r"ERROR: Found \d+ unproven \$equiv cells?", text) is not None
         print(f"[{'PASS' if rejected else 'FAIL'}] mutant {name} rejected: yosys exit {rc}; {summary(text)}")
@@ -251,21 +296,21 @@ def main():
 
     def eqy(tag):
         """Return the equivalence verdict and diagnostic for the current gate."""
-        work = HERE / f"md2_line{tag}"
+        work = workspace / f"md2_line{tag}"
         setup = shutil.which("make") is None
         cmd = [a.eqy_bin, "-j", str(a.jobs), "-f", "-d", work.name]
         if setup:
             cmd.append("--setup")
-        log = BUILD / f"eqy{tag}.log"
-        rc, out = run([*cmd, "md2_line.eqy"], log)
+        log = build / f"eqy{tag}.log"
+        rc, out = run([*cmd, "md2_line.eqy"], log, workspace)
         logs.append(log)
         if not setup:
             return native_verdict(work, rc, out)
         # --setup: EQY stops after writing the partitions and records UNKNOWN (rc 0, expected).
         job = eqy_job_status(work)
-        if rc != 0 or job != "UNKNOWN" or logged_done(out, "EQY") != ("UNKNOWN", 0):
+        if rc != 0 or job != "UNKNOWN" or logged_done(out, "EQY", expected_job=work.name) != ("UNKNOWN", 0):
             return "ERROR", f"EQY --setup exit {rc}, job {job}; {summary(out)}"
-        partitions_log = BUILD / f"eqy{tag}_partitions.log"
+        partitions_log = build / f"eqy{tag}_partitions.log"
         targets = eqy_targets(work)
         if not targets:
             return "ERROR", f"EQY --setup target/partition list mismatch in {work}"
@@ -290,12 +335,11 @@ def main():
 
     if a.eqy_negative:
         name, old, new = MUTANTS[0]
-        (BUILD / "md2_line_hc.v").write_text(make_gate(gold.replace(old, new)), encoding="utf-8")
+        gate.write_text(make_gate(gold.replace(old, new)), encoding="utf-8")
         verdict, desc = eqy("_negative")
         rejected = verdict == "FAIL"
         print(f"[{'PASS' if rejected else 'FAIL'}] EQY rejects gold vs mutant {name}: {desc}")
         ok &= rejected
-        (BUILD / "md2_line_hc.v").write_text(gate_text, encoding="utf-8")
 
     if a.log_dir:
         a.log_dir.mkdir(parents=True, exist_ok=True)
@@ -303,7 +347,7 @@ def main():
         for l in logs:
             shutil.copy(l, a.log_dir / f"{tag}_{l.name}")
     print("ALL EXPECTATIONS MET" if ok else "HARNESS FAILURE")
-    sys.exit(0 if ok else 1)
+    return ok
 
 
 if __name__ == "__main__":
