@@ -13,8 +13,10 @@ The page's HTML, CSS and JavaScript are hand-maintained in docs/studio/index.htm
 * golden LCT traces             sim/reference/metronome2/line.py (the cycle model's own Line class)
 * RTL waveforms and decodes     data/raw/v5_optb_verify_20261208/v5_demos/rtl/ (VCDs, sigrok-cli logs, summaries)
 * campaign and status claims    data/processed/, data/raw/sigrok_*, wiki/ (each quoted claim is re-checked)
-* CI and formal claims          data/raw/hardcaml_ci_48085480752/, data/raw/v5_nec_nominal_20261208/,
-                                data/raw/asiclib_v5_optb_20261208/, formal/asiclib_v5/
+* CI and formal claims          data/raw/hardcaml_ci_48085480752/, data/raw/hardcaml_ci_48204384955/,
+                                data/raw/tt_gds_v5_ci_48204384969/, data/raw/v5_optb_nec_nominal_20261208/,
+                                data/raw/asiclib_v5_optb_20261208/, formal/asiclib_v5/,
+                                data/processed/v5_gl_sdf_20261209/, data/processed/v5_rtl_eq_netlist_20261209/
 
 data/ is Git-ignored, so this needs the local evidence folders. Needs Python 3.12+ and pytest (imported by the
 scenario module). Output is deterministic: no timestamps, no absolute paths.
@@ -38,18 +40,23 @@ for _p in (ROOT / "code" / "host2", ROOT / "sim" / "reference", ROOT / "code" / 
 
 PAGE = ROOT / "docs" / "studio" / "index.html"
 OPTION_B = "data/raw/v5_optb_verify_20261208"
-OPTION_B_REV = "Option B working tree over b48b735, 2026-12-08/09"
+OPTION_B_REV = "7784a2f (Option B), 2026-12-08/09"
 RTL = f"{OPTION_B}/v5_demos/rtl"
 DEMO_REPORT = "data/processed/v5_demos_20261207/report.md"
 GDS_REPORT = "data/processed/v5_gds_prep_20261207/report.md"
-V4_REGS_REPORT = "data/processed/v5_final_v4_regs_20261208/report.md"
+V4_REGS_REPORT = "data/processed/v5_optb_v4_regs_20261208/report.md"
 NEC_REPORT = "data/processed/v5_nec_nominal_20261208/report.md"
-NEC_SUMMARY = "data/raw/v5_nec_nominal_20261208/rtl/v5_nec_ir_nominal_summary.json"
+NEC_SUMMARY = "data/raw/v5_optb_nec_nominal_20261208/rtl/v5_nec_ir_nominal_summary.json"
 LEAN_REPORT = "data/processed/asiclib_v5_20261208/report.md"
 LEAN_3B_REPORT = "data/processed/asiclib_v5_phase3b_20261208/report.md"
 LEAN_DIR = "formal/asiclib_v5/lean/MetronomeV5"
 LEAN_OPTION_B = "data/raw/asiclib_v5_optb_20261208"
 HC_CI_LOG = "data/raw/hardcaml_ci_48085480752/gh_run_48085480752.log"
+HC_REPORT = "data/processed/hardcaml_20261207/report.md"
+HC_GATE_EQUIV = "data/raw/hardcaml_ci_48204384955/hardcaml-equivalence/hardcaml-logs/gate_equiv.log"
+HC_GATE_EQY = "data/raw/hardcaml_ci_48204384955/hardcaml-equivalence/hardcaml-logs/gate_eqy.log"
+GL_SDF_REPORT = "data/processed/v5_gl_sdf_20261209/report.md"
+RTL_EQ_REPORT = "data/processed/v5_rtl_eq_netlist_20261209/report.md"
 SIGROK_SUMMARY = "data/processed/sigrok_20261207/summary.json"
 SIGROK_RUN1 = "data/raw/sigrok_20261207/run1/manifest.json"
 SIGROK_FIX4 = "data/raw/sigrok_20261207_fix4/manifest.json"
@@ -458,12 +465,12 @@ def build_waves(binds):
 TIERS = [
     ["v5-sigrok", "v5 RTL + sigrok-cli", "Full-chip Icarus RTL in lockstep with the cycle model; the RTL pin VCD decoded by stock sigrok-cli."],
     ["v5-rtl", "v5 RTL lockstep", "Full-chip Icarus RTL in lockstep with the cycle model; checked by in-repository decoders or SPI read-back."],
-    ["v4-on-v5", "v4 regression on 8b6f491", "v4 behaviour tested on 8b6f491. The Option B rerun is pending."],
-    ["v5-formal", "v5 formal (Lean / Yosys / EQY)", "Bounded Lean theorems over the generated Option B model, and line-unit equivalence checks with the revisions shown."],
-    ["v5-phys", "v5 synthesis and place and route", "Local synthesis, the failed GDS CI runs, and the Option B wire-limit estimates."],
+    ["v4-on-v5", "v4 regression on Option B (7784a2f)", "v4 behaviour verified on Option B RTL (7784a2f)."],
+    ["v5-formal", "v5 formal (Lean / Yosys / EQY)", "Bounded Lean theorems over the generated Option B model, line-unit Hardcaml equivalence, and post-route formal checks with the revisions shown."],
+    ["v5-phys", "v5 synthesis, place & route, GL/SDF & post-route CDC", "Local synthesis, CI GDS runs (including passing 48204384969 on 7784a2f), routed GL/3-corner SDF (A4 limits) and post-route CDC."],
     ["campaign", "50-family campaign (v4 RTL)", "Transmit-waveform campaign decoded by sigrok-cli on RTL baseline 1b9257d. Not re-run on v5."],
     ["v4-qual", "v4 physical / formal", "Earlier qualification of v4 netlists and RTL. It does not carry over to v5."],
-    ["pending", "Pending checks", "Option B CI, reruns and hardware checks awaiting results."],
+    ["pending", "Open and pending items", "Inconclusive whole-chip RTL-to-routed equivalence and pending silicon/RP2350 hardware checks."],
 ]
 
 
@@ -473,31 +480,31 @@ def row(tier, name, status, result, source, rev, kind=""):
 
 
 def build_v4_regressions(out: list):
-    quoted(V4_REGS_REPORT, "`8b6f4919b2caebdee1c33b1406654b3f45b2e633`",
-           "**421 passed, 0 failed, 0 errors, 1 skipped, 1 xfailed**",
-           "**2,106,803 cycles against the reference model with 0 mismatches**",
-           "| `openocd` | 3 | 0 | 0 | 0 |", "| `scorec` + `score_lib` | 365 | 1 | 1 | 0 |",
-           "| `fw_auto_learn` | 45 | 0 | 0 | 0 |", "| `flagship_demos_v4` | 8 | 0 | 0 | 0 |", "`0x4d455401`")
-    quoted(EVIDENCE_MD, "v4 regressions on `8b6f491`", "**421 passed, 0 failed, 1 skipped, 1 xfailed**")
+    quoted(V4_REGS_REPORT, "bac2b9e17706d1153aee2a171466fcb20fce2939316b933a718fc8d19bdcb243",
+           "7784a2f1d828ac9f0e740e230b5fe8f9f139b10d", "| **Total** | 421 | 0 | 0 | 1 | 1 |",
+           "| **Total across 11 recorded simulations** | **2,106,867** | **2,106,803** | **0** |", "0x4d455401")
+    quoted(EVIDENCE_MD, "v4 regressions on Option B", "**421 passed, 0 failed, 1 skipped, 1 xfailed**",
+           "**2,106,803**")
     for name, result, kind in (
-            ("v4 regression totals", "421 passed, 0 failed, 1 skipped and 1 xfailed. 2,106,803 full-chip RTL cycles across 11 simulations, 0 mismatches. Option B rerun pending.", "suite"),
+            ("v4 regression totals", "421 passed, 0 failed, 1 skipped and 1 xfailed. 2,106,803 full-chip RTL cycles across 11 simulations, 0 mismatches.", "suite"),
             ("JTAG TAP driven by unmodified OpenOCD", "3/3 passed; IDCODE 0x4D455401; 235,260 full-chip RTL cycles, 0 pin mismatches.", "protocol"),
             ("Score compiler and protocol library suites", "365 passed, 1 skipped (slow Wiegand, passes when run separately), 1 xfailed (HDLC stuffing gap G6); 960,820 RTL cycles in 6 compiled cases, 0 mismatches.", "suite"),
             ("Auto-learning firmware (UART / Manchester)", "45/45 passed. This suite is cycle model only; its RTL runs are in the flagship row.", "protocol"),
             ("Flagship demos: learner and tri-protocol hub", "8/8 passed: 4 model and 4 RTL runs (910,723 cycles, 0 mismatches), including UART + SPI + Manchester at once.", "protocol")):
-        out.append(row("v4-on-v5", name, "PASS", result, V4_REGS_REPORT, "8b6f491, 2026-12-08", kind))
+        out.append(row("v4-on-v5", name, "PASS", result, V4_REGS_REPORT, "7784a2f (Option B), 2026-12-09", kind))
 
 
 def build_nec_nominal(out: list):
-    quoted(NEC_REPORT, "| Tests | 2 passed, 0 failed, 0 skipped", "| Cycles, model | 4,470,353 |",
-           "| Cycles, full-chip Icarus RTL | 4,470,353 |", "`0x59` / `0x16` (inverses `0xA6` / `0xE9`)",
-           "no 38 kHz carrier", "`b48b7359cb1f4aa419124a6a2ce85de8993dfdf9`")
+    quoted(NEC_REPORT, "## Option B confirmation (`7784a2f`)", "| Cycles, model / full-chip Icarus RTL | 4,470,353 / 4,470,353 |",
+           "`0x59` / `0x16` (inverses `0xA6` / `0xE9`)", "no 38 kHz carrier",
+           "7784a2f1d828ac9f0e740e230b5fe8f9f139b10d")
     s = read_json(NEC_SUMMARY)
     require(s["source"] == "rtl" and s["cycles"] == 4470353 and s["mismatches"] == 0, f"{NEC_SUMMARY}: unexpected run")
     out.append(row("v5-sigrok", "NEC infrared TX at nominal 562.5 us timing", "PASS",
                    "sigrok ir_nec: address 0x59/0xA6, command 0x16/0xE9. Unit 33,750 cycles. 4,470,353 cycles on model "
-                   "and full-chip RTL, 0 pin mismatches, 0 core instructions. Baseband active-high envelope, no 38 kHz "
-                   "carrier.", NEC_REPORT, "b48b735, 2026-12-08", "protocol"))
+                   "and full-chip RTL, 0 pin mismatches, 0 core instructions. Shortened-space negative controls rejected. "
+                   "Baseband active-high envelope, no 38 kHz carrier.", NEC_REPORT, "7784a2f (Option B), 2026-12-09",
+                   "protocol"))
 
 
 def build_formal(out: list):
@@ -540,10 +547,23 @@ def build_formal(out: list):
     quoted(HC_CI_LOG, "[PASS] gold == gate (emitted/md2_line_hc.v)", "Found 278 $equiv cells",
            "99/99 partitions proved")
     quoted(EVIDENCE_MD, "Hardcaml Linux CI, run `48085480752`", "**278/278** `$equiv` cells", "**99/99** partitions")
-    out.append(row("v5-formal", "Hardcaml twin of md2_line equals the RTL", "PASS",
+    out.append(row("v5-formal", "Hardcaml twin of md2_line equals b48b735 RTL (CI 48085480752)", "PASS",
                    "Linux CI run 48085480752: OCaml 5.2 build, Cyclesim and Score tests, golden diff; src/md2_line.v == "
                    "emitted Verilog, Yosys 278/278 equiv cells, 8/8 mutants rejected, EQY 99/99 partitions, 0 warnings. "
                    "Line unit only.", HC_CI_LOG, "b48b735, 2026-12-08", "equivalence"))
+    quoted(HC_REPORT, "## Option B Linux CI (`48204384955`), 2026-12-09",
+           "| Gate (newly emitted Hardcaml Verilog) | 272/272 | 104/104 | 0 | 8/8 |",
+           "6b2ea747f08a8e39acb8b9029177b8c46ae8c5471e5c4d572f9cc54bada2e79f",
+           "**25 Cyclesim tests**", "**4 Score DSL tests**", "**438 checks, 0 errors**")
+    quoted(HC_GATE_EQUIV, "Found 272 $equiv cells in equiv:", "Equivalence successfully proven!")
+    quoted(HC_GATE_EQY, "Successfully proved equivalence of partition md2_line.accept", "DONE (PASS, rc=0)")
+    quoted(EVIDENCE_MD, "### Option B Hardcaml Linux CI", "**272/272**", "**104/104**")
+    out.append(row("v5-formal", "Option B Hardcaml Linux CI (48204384955)", "PASS",
+                   "Passed in 4m53s (OCaml 5.2.1, Hardcaml v0.17.0, Dune 3.25.0): 25 Cyclesim + 4 Score DSL tests, "
+                   "438 directed checks, Score checks, and newly emitted md2_line_hc.v proved 272/272 equiv cells, "
+                   "104/104 native EQY partitions (0 warnings), 8/8 mutants rejected (self 610/610 & 112/112 EQY, "
+                   "proxy 536/536 & 105/105 EQY, ignore_tmmask neg control caught). Line unit only.",
+                   HC_REPORT, OPTION_B_REV, "equivalence"))
     quoted(GDS_REPORT, "578/578 `$equiv` cells proven", "603/603 proven", "rejected: 11 unproven",
            "**2-state equivalence scope:**", "EQY 112/112", "EQY 105/105", "EQY warnings: 0 in the positive runs")
     out.append(row("v5-formal", "Option B md2_line equals b48b735 on defined 2-state inputs", "PASS",
@@ -555,6 +575,13 @@ def build_formal(out: list):
                    "438 directed checks. Self: Yosys 610/610, EQY 112/112 and negative control rejected. Proxy: "
                    "Yosys 536/536, EQY 105/105. Both killed 8/8 mutants with 0 positive EQY warnings. Score check passed.",
                    GDS_REPORT, OPTION_B_REV, "equivalence"))
+    quoted(RTL_EQ_REPORT, "**34/34 bits proved together**", "**4 passed, 0 failed, 0 unknown**",
+           "**Whole-chip RTL-to-routed equivalence is inconclusive.**")
+    out.append(row("v5-formal", "Post-route reset & synchronizer formal equivalence", "PASS",
+                   "Temporal induction proved 34/34 reset and input-synchronizer bits and 4/4 EQY partitions passed "
+                   "(swapped-bit mutant caught). Scoped to extracted reset/synchronizer cones under delay-free "
+                   "2-state cell models and SRAM cuts; whole-chip equivalence remains inconclusive.",
+                   RTL_EQ_REPORT, "7784a2f, CI 48204384969, 2026-12-09", "equivalence"))
 
 
 def build_physical(out: list):
@@ -579,10 +606,41 @@ def build_physical(out: list):
                    "violations (0.074–0.112 pF, limit 0.064 pF). Netgen LVS clean, detailed routing 0 DRC in 10 iterations, "
                    "IR drop 0.480 mV VPWR / 0.192 mV VGND and standard-cell area 488,395 µm² (51.84%).",
                    GDS_REPORT, "b48b735, LibreLane 3.1.0rc1, 2026-12-08", "physical"))
-    out.append(row("v5-phys", "Option B global-routing wire limit", "ESTIMATED",
-                   "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH is 150 µm. SRAM A_DOUT capacitance (~40/64 fF) and drive-1 "
-                   "slew (~0.76/1.0 ns) are first-order estimates pending routed STA.",
+    out.append(row("v5-phys", "Option B global-routing wire limit pre-route estimate", "ESTIMATED",
+                   "GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH set to 150 µm. Pre-route first-order estimates (~40/64 fF SRAM "
+                   "A_DOUT cap, ~0.76/1.0 ns slew); routed sign-off is below under CI 48204384969.",
                    GDS_REPORT, OPTION_B_REV, "calculated"))
+    quoted(GDS_REPORT, "## 8. Option B Passing CI GDS Run (`48204384969`) Sign-off Metrics (2026-12-09)",
+           "**+0.428118 ns**", "**+0.051899 ns**", "**14 / 8 / 8 max-slew violations**",
+           "| `nom_slow_1p08V_125C` | +0.428118 | 0.000000 | 0.000000 | 0 | +0.518833 | 0.000000 | 0.000000 | 0 | 14 | 0 | 0 |",
+           "**2,462**", "standard cells `528,743 µm²`", "0.561244", "`Final result: Circuits match uniquely.`",
+           "0.41123 mV", "0.168218 mV", "9.794834", "PASS, 10/10 checks.", "PASS, `TESTS=1 PASS=1 FAIL=0 SKIP=0`",
+           "159376.958 ns", "received HTTP `404 Not Found`")
+    out.append(row("v5-phys", "GDS CI 48204384969: 60 MHz STA, precheck & gate smoke", "PASS",
+                   "gds, precheck (10/10 checks, 0 SG13CMOS5L DRC items) and gl_test (PASS=1, 159,376.958 ns) passed; "
+                   "viewer job failed HTTP 404 (GitHub Pages disabled). At 16.667 ns: setup WS +0.428118 / +4.698766 / "
+                   "+5.926480 ns (slow/typ/fast), hold WS +0.518833 / +0.225774 / +0.051899 ns, 0 setup/hold/cap/fanout "
+                   "violations, {*u_l/D} 2,462 latches, 528,743 µm² (56.1244% stdcell / 65.7873% total util), 90,409 "
+                   "instances, DRT 0 DRC, 0 antenna, Netgen LVS clean, IR drop 0.41123 mV VPWR / 0.168218 mV VGND, typ "
+                   "power 9.795 mW. Caveats: 14 / 8 / 8 STA max-slew violations (MAX_SLEW_VIOLATION_CORNERS=[\"\"]), "
+                   "226 Magic illegal overlaps (ERROR_ON_ILLEGAL_OVERLAPS=false).",
+                   GDS_REPORT, "7784a2f, CI 48204384969, LibreLane 3.1.0rc1, 2026-12-09", "physical"))
+    quoted(GL_SDF_REPORT, "| zero | 11/11 | 312,321 | 0 |", "| typ | 9/9 | 248,702 | 0 |",
+           "| slow | 9/9 | 248,702 | 0 |", "| fast | 9/9 | 248,702 | 0 |",
+           "4,076", "84,015", "FF FF 00 05", "0x2A3", "0x59")
+    out.append(row("v5-phys", "Option B routed gate-level and 3-corner SDF simulation", "PASS",
+                   "38/38 primary runs passed against metronome2 (1,058,427 compared cycles, 0 mismatches: 11/11 zero-delay "
+                   "= 312,321 cyc, 9/9 each typ/slow/fast = 248,702 cyc each; plus 3 byte-identical fresh-process USB-FS "
+                   "cross-checks). sigrok decoded USB DATA0 FF FF 00 05, CAN 0x2A3 00 78, NEC 0x59/0xA6 0x16/0xE9 (75x "
+                   "stretch). A4/A5 limits: omits SRAM timing (~6.5 ns slow) and cell-to-cell INTERCONNECT (84,015 arcs, "
+                   "max 0.098-0.104 ns), 4,076 unsupported TIMINGCHECK warnings/corner (0 other warnings/errors), zero-init SRAM.",
+                   GL_SDF_REPORT, "7784a2f netlist, Icarus 14.0 devel, 2026-12-09", "gate-level"))
+    quoted(RTL_EQ_REPORT, "asynchronous inputs checked: 16; with a clean 2-flop synchroniser: 16",
+           "waivers (reported): 32", "exceptions: 0")
+    out.append(row("v5-phys", "Option B post-route structural CDC", "PASS",
+                   "cdc_check.py verified 16/16 two-stage input synchronizers, 2 raw-reset sinks, 32 waivers traced to "
+                   "synchronized-reset AND gates, and 0 exceptions on the flat routed netlist.",
+                   RTL_EQ_REPORT, "7784a2f netlist, CI 48204384969, 2026-12-09", "structural"))
 
 
 def build_evidence():
@@ -707,18 +765,14 @@ def build_evidence():
     build_nec_nominal(out)
     build_formal(out)
     build_physical(out)
-    quoted(EVIDENCE_MD, "Option B `nom_slow` setup closure at 60 MHz", "Tiny Tapeout `precheck` (full-GDS DRC/LVS)",
-           "Routed `gl_test` and SDF simulation", "Post-GDS `rtl_eq_netlist`", "Option B Hardcaml Linux CI",
-           "Option B v4 regression and nominal NEC reruns", "Silicon and RP2350 board bring-up")
-    for name, result in (
-            ("Option B slow-corner setup at 60 MHz", "Awaiting routed GDS CI and STA. The two earlier CI results are under v5 synthesis and place and route."),
-            ("Option B Tiny Tapeout precheck", "Full-GDS DRC and LVS on the Option B layout."),
-            ("Option B routed gl_test and SDF", "Tiny Tapeout gate smoke and SDF simulation on the new netlist."),
-            ("Option B post-GDS rtl_eq_netlist", "Formal equivalence check against the routed Option B netlist."),
-            ("Option B Hardcaml Linux CI", "OCaml build, dune runtest and equivalence of newly emitted md2_line_hc.v."),
-            ("Option B v4 regression and nominal NEC reruns", "The earlier v4 regression used 8b6f491 and the earlier nominal NEC run used b48b735."),
-            ("Silicon and RP2350 board measurements", "Awaiting hardware evidence.")):
-        out.append(row("pending", name, "PENDING", result, EVIDENCE_MD, v5rev, "gap"))
+    quoted(EVIDENCE_MD, "Whole-chip RTL-to-routed-netlist equivalence", "Silicon and RP2350 board bring-up")
+    out.append(row("pending", "Whole-chip RTL-to-routed-netlist equivalence", "INCONCLUSIVE",
+                   "Extracted 34/34 reset and input-synchronizer bits and 4/4 EQY partitions proved; full mapped "
+                   "Yosys timed out at 300 s and EQY hit Windows stack overflow 0xC00000FD.",
+                   RTL_EQ_REPORT, "7784a2f, CI 48204384969, 2026-12-09", "formal"))
+    out.append(row("pending", "Silicon and RP2350 board measurements", "PENDING",
+                   "Fabricated silicon and RP2350 demo-board measurements are pending ahead of the 2027-01-18 deadline.",
+                   EVIDENCE_MD, v5rev, "gap"))
     return out, {"scenarios": len(demos), "cycles": total, "audits": len(audits), "campaign": counts}
 
 
@@ -729,12 +783,12 @@ def build() -> dict:
     waves = build_waves(binds)
     evidence, totals = build_evidence()
     quoted(SPEC, "Configuration latch bits grow from 2,112 to 2,468")
-    quoted(GDS_REPORT, "(HEAD `b48b735` plus uncommitted edits", "Icarus Verilog 14.0 (devel)")
+    quoted(GDS_REPORT, "7784a2f1d828ac9f0e740e230b5fe8f9f139b10d", "Icarus Verilog 14.0 (devel)")
     quoted(EVIDENCE_MD, "sigrok-cli 0.8.0-git-f44dd91")
     return {
-        "meta": {"clock_hz": 60_000_000, "cycle_ps": 16667, "head": "b48b735",
-                 "tree": "Option B working tree",
-                 "run": "2026-12-08",
+        "meta": {"clock_hz": 60_000_000, "cycle_ps": 16667, "head": "7784a2f",
+                 "tree": "Option B (7784a2f)",
+                 "run": "2026-12-09",
                  "icarus": "Icarus Verilog 14.0 (devel)", "sigrok": "sigrok-cli 0.8.0-git-f44dd91",
                  "inputs": dict(sorted(_INPUTS.items()))},
         "arch": {"latch_bits": 2468, "latch_cells": 2462},

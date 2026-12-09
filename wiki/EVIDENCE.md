@@ -2,8 +2,9 @@
 
 ## Metronome v5.0 evidence
 
-Status 2026-12-09. The Option B working tree on `metronome-v5.0` is based on `b48b735`, over tag
-`v4.0-fallback-20261207` (commit `b73d84f`). Under `src/`, `b48b735` changed only the wire limit from `8b6f491`.
+Status 2026-12-09. The qualified Option B revision is `7784a2f1d828ac9f0e740e230b5fe8f9f139b10d` on
+`metronome-v5.0`, over `b48b735` and the fallback tag `v4.0-fallback-20261207` (`b73d84f`). Under `src/`,
+`b48b735` changed only the wire limit from `8b6f491`.
 The v5 register and semantic delta is normative in
 [SPEC_V2 §14](SPEC_V2.md#14-v5-additions-draft-2026-12-08-branch-metronome-v50). The evidence kinds are those of
 section 1 below, and no kind stands in for another. `data/` is Git-ignored, so the `data/` reports named here exist in
@@ -18,9 +19,10 @@ The Option B `md2_line.v` precomputes `tlt_m1` and `tlt_m2` against `c_mod` and 
 - `src/md2_core.v` `8e221599c85a5d5dd0a0b9303acd17da0359defbd554236869ae2c4d50ec714b`
 - `src/config.json` `ed7e5803b771018a040e7ac3c8dcc85275dc6b8917342322fb5c20e1fa4d1e44`
 
-Option B sets `GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH: 150`. The 150 µm limit's SRAM `A_DOUT` capacitance
-(~40 fF against 64 fF) and drive-1 slew (~0.76 ns against 1.0 ns) are first-order estimates pending routed STA.
-See `data/processed/v5_gds_prep_20261207/report.md` §7.4–7.7.
+The digests above use the recorded checkout line endings (CRLF for `config.json`, LF for the Verilog files).
+Option B sets `GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH: 150` µm. The archived source manifest records the CI copy's
+LF-normalized `config.json` separately. The pre-route estimates are documented in the GDS-prep report §7.4–7.7
+and the extracted results are below. [Source manifest](../data/raw/v5_rtl_eq_netlist_20261209/source_inputs.sha256)
 
 ### Frozen fallback: `v4.0-fallback-20261207`
 
@@ -37,27 +39,102 @@ v4 checks.
 
 ### Verified on Metronome v5.0
 
-Option B local runs span 2026-12-08 and 2026-12-09 on Windows 11. CI and earlier local results name their revisions.
+Option B local runs span 2026-12-08 and 2026-12-09 on Windows 11. Some started before the commit, with Option B
+already present in the working tree. The source manifests and RTL digests tie those runs to the tested inputs.
 
 | Evidence | Kind | Result | Source and limits |
 |---|---|---|---|
 | Model and replay-tool tests, Option B | model | `pytest code/tests/md2 code/host2/tests/test_judge_replay.py -q` **106 passed**. `python code/host2/judge_replay.py --quick` **7/7 demos passed** | The earlier baseline timings and model comparison are recorded in the GDS-prep report |
 | 12 v5 scenarios, Option B full-chip lockstep | RTL-simulated (Icarus 14.0 devel, IHP behavioural SRAM) | `pytest code/tests/lockstep_v2/test_v5_features.py -k "not nec_nominal"`: **32 passed, 2 deselected** (12 model, 12 RTL lockstep, 4 audit-model and 4 RTL-audit cases). The 12 RTL scenarios compared **340,882** cycles on `uo_out`, `uio_out` and `uio_oe` every cycle, with **0 mismatches**. They cover TMMASK 0 and 1, NEC IR on MOD2 + LCT, direct TX→pad→RX at 15 and 30 Mbit/s, duplex, USB-FS, USB-FS bad, CAN, CAN bad, HDLC and BMC. **9/9** wire-mutation negative controls (across 8 scenarios) were rejected. Wherever instructions were counted, 0 core instructions ran during the payload. USB-FS used 2 instructions in total, both outside the payload, for the EOP | Demo report §1 and §3; raw `data/raw/v5_demos_20261207/rtl/`. Instruction counts come from the model trace, not from inside the RTL. The nominal-timing NEC case runs separately (next row) |
-| NEC IR at nominal timing (`V5_NEC_NOMINAL=1`), `b48b735` | RTL-simulated (Icarus 14.0 devel) against the model, external oracle (sigrok-cli 0.8.0-git-f44dd91) | **2 passed** (model and full-chip RTL), **4,470,353** cycles each, **0 mismatches** on `uo_out`, `uio_out` and `uio_oe`, **0 core instructions** (model count). Unit 33,750 cycles, which is 562.5 µs at 60 MHz (calculated). `sigrok-cli` `ir_nec` decodes address 0x59/0xA6 and command 0x16/0xE9 from the RTL VCD with no time stretch. One negative control per test was rejected | `data/processed/v5_nec_nominal_20261208/report.md`. Transmit only, one frame. Baseband active-high envelope with no 38 kHz carrier. No timing annotation. The run redirected the test's output paths to keep the earlier evidence folder |
+| NEC IR at nominal timing (`V5_NEC_NOMINAL=1`), `7784a2f` | RTL-simulated (Icarus 14.0 devel) against the model, external oracle (sigrok-cli 0.8.0-git-f44dd91) | **2 passed**, **4,470,353** cycles each, **0 mismatches** on `uo_out`, `uio_out` and `uio_oe`, **0 core instructions** (model count). A unit is 33,750 cycles or 562.5 µs at 60 MHz. `ir_nec` decoded address 0x59/0xA6 and command 0x16/0xE9 without time stretching. One shortened-space negative control per trace was rejected | One active-high baseband transmit frame, no 38 kHz carrier or timing annotation. [Option B nominal NEC report](../data/processed/v5_nec_nominal_20261208/report.md#option-b-confirmation-7784a2f) |
 | Audit counterexamples, full-chip lockstep | RTL-simulated | 4 scenarios (`cfg_pipe_host_start_race`, `mod2_zero_wrap_65536`, `frozen_follow_sc_clear`, `frozen_replay_rewind_nv_clear`), **57,562** cycles in total (13,525–15,029 each), 0 mismatches. Each reads the previously diverging state back over SPI | `data/raw/v5_demos_20261207/rtl/v5_audit_*_summary.json`; SPEC_V2 §14.7 |
 | External protocol decoders on RTL pin traces | external oracle (sigrok-cli 0.8.0-git-f44dd91) | **3/3** decodes logged exit 0. `usb_signalling` + `usb_packet`: SYNC, PID DATA0, data `FF FF 00 05`, CRC16 0xFC3F, 5 stuff bits, EOP. `can` at 1 Mbit/s: identifier 0x2A3, DLC 2, data 0x00 0x78, CRC-15 0x5FEE, end of frame. `ir_nec`: address 0x59/0xA6, command 0x16/0xE9 | Demo report §1 and §3. The VCDs are written from the RTL pin trace. This NEC case runs 75x faster than nominal (see the nominal-timing row). ACK is NACK on CAN because no other node is present. There are no electrical timing checks |
-| Option B v2, v3 and v4 lockstep scenarios, freeze/v3 mutants | RTL-simulated and model | `test_lockstep_v2.py` **27/27 passed** (16 serial + 4+4+3 sharded). `mutate_v3.py` **11/11 KILLED** | GDS-prep report ?7.7 and `data/raw/v5_optb_verify_20261208/lockstep_v2_optb/summary.txt` |
-| Option B lint, configuration split and CDC tests | RTL lint, RTL-simulated, structural | `test_blocks.py -k verilator_lint` passed **3** define sets (default, `-DSIM`, `-DUSE_IHP_SRAM`), 0 `%Warning`. `test_cfg_split.py` + `test_cdc.py` **14 passed** | GDS-prep report ?7.7 and `data/raw/v5_optb_verify_20261208/` |
-| `xinit` flop inventory and power-up simulations, Option B | RTL-simulated and structural (Icarus + Yosys) | `pytest code/tests/xinit` **25 passed** (inventory and 24 power-up/X-propagation cases) | GDS-prep report ?7.7 and `data/raw/v5_optb_verify_20261208/xinit.log` |
-| v4 regressions on `8b6f491` | RTL-simulated against the model (Icarus 14.0 devel, IHP behavioural SRAM) and model | **421 passed, 0 failed, 1 skipped, 1 xfailed**. **2,106,803** full-chip RTL cycles across 11 simulations with **0 mismatches**. `openocd` **3/3** (235,260 cycles, IDCODE `0x4D455401`, the negative script exits 1). `scorec` + `score_lib` **365 passed** of 367 (960,820 cycles in 6 compiled cases). `fw_auto_learn` **45/45** (model only). `flagship_demos_v4` **8/8** (910,723 cycles in 4 RTL runs) | `data/processed/v5_final_v4_regs_20261208/report.md`. The skip is the slow Wiegand case, which passed when run separately with `SCORE_LIB_SLOW=1`. The xfail is the open HDLC gap G6: no stuffed 0 when frame data ends in five 1s, so HDLC is not fully conformant. Supersedes the run on the pre-Prototype-B tree (demo report §2) |
-| Option B `md2_line` baseline equivalence | formal (Yosys 0.70+190) | Defined 2-state inputs. `equiv_lct0` **578/578** cells proved, `equiv_lct1` **603/603**, negative control rejected with **11** unproven | GDS-prep report ?7.7 and `data/raw/v5_optb_verify_20261208/equiv_*.log`. Under 4-state evaluation with unknown `MOD2_SEL` and both moduli above the taps, baseline `tlt=3'bxxx` and Option B `tlt=3'b111`. `xinit` passed **25/25** |
-| Option B Hardcaml twin of `md2_line` | RTL-simulated, formal (local Yosys, EQY/SBY with Yices) | `directed_tb` **438 checks**. `--self --eqy --eqy-negative` proved **610/610** Yosys cells and **112/112** EQY partitions, killed **8/8** mutants and rejected the EQY negative control. `--proxy --eqy` proved **536/536** Yosys cells and **105/105** EQY partitions, killed **8/8** mutants. Positive EQY runs had **0 warnings**. `check_scores.py` **PASS** | GDS-prep report ?7.7 and `data/raw/v5_optb_verify_20261208/hardcaml_sync/`. The proxy is a hand transcription of `code/hardcaml/lib/md2_line.ml`. Option B Linux OCaml build, `dune runtest` and equivalence against newly emitted Verilog are pending |
+| Option B v2, v3 and v4 lockstep scenarios, freeze/v3 mutants | RTL-simulated and model | `test_lockstep_v2.py` **27/27 passed** (16 serial + 4+4+3 sharded). `mutate_v3.py` **11/11 KILLED** | GDS-prep report §7.7 and `data/raw/v5_optb_verify_20261208/lockstep_v2_optb/summary.txt` |
+| Option B lint, configuration split and CDC tests | RTL lint, RTL-simulated, structural | `test_blocks.py -k verilator_lint` passed **3** define sets (default, `-DSIM`, `-DUSE_IHP_SRAM`), 0 `%Warning`. `test_cfg_split.py` + `test_cdc.py` **14 passed** | GDS-prep report §7.7 and `data/raw/v5_optb_verify_20261208/` |
+| `xinit` flop inventory and power-up simulations, Option B | RTL-simulated and structural (Icarus + Yosys) | `pytest code/tests/xinit` **25 passed** (inventory and 24 power-up/X-propagation cases) | GDS-prep report §7.7 and `data/raw/v5_optb_verify_20261208/xinit.log` |
+| v4 regressions on Option B | RTL-simulated against the model (Icarus 14.0 devel, IHP behavioural SRAM) and model | **421 passed, 0 failed, 1 skipped, 1 xfailed**. **2,106,803** compared full-chip RTL cycles across 11 simulations, **0 mismatches**. OpenOCD **3/3** (235,260 cycles, IDCODE `0x4D455401`), Score **365 passed** (6 RTL runs), auto-learner **45/45** (model only), flagship demos **8/8** (4 RTL runs, 910,723 cycles) | Slow Wiegand skipped. HDLC G6 remains an expected failure for frames ending in five consecutive data ones. The run started on the Option B working tree and recorded the same RTL digest through the advance to `7784a2f`. [Option B v4 regression report](../data/processed/v5_optb_v4_regs_20261208/report.md) |
+| Option B `md2_line` baseline equivalence | formal (Yosys 0.70+190) | Defined 2-state inputs. `equiv_lct0` **578/578** cells proved, `equiv_lct1` **603/603**, negative control rejected with **11** unproven | GDS-prep report §7.7 and `data/raw/v5_optb_verify_20261208/equiv_*.log`. Under 4-state evaluation with unknown `MOD2_SEL` and both moduli above the taps, baseline `tlt=3'bxxx` and Option B `tlt=3'b111`. `xinit` passed **25/25** |
+| Option B Hardcaml twin of `md2_line` | RTL-simulated, formal (local Yosys, EQY/SBY with Yices) | `directed_tb` **438 checks**. `--self --eqy --eqy-negative` proved **610/610** Yosys cells and **112/112** EQY partitions, killed **8/8** mutants and rejected the EQY negative control. `--proxy --eqy` proved **536/536** Yosys cells and **105/105** EQY partitions, killed **8/8** mutants. Positive EQY runs had **0 warnings**. `check_scores.py` **PASS** | GDS-prep report §7.7 and `data/raw/v5_optb_verify_20261208/hardcaml_sync/`. The proxy is a hand transcription of `code/hardcaml/lib/md2_line.ml`. [Linux CI result below](#option-b-hardcaml-linux-ci) |
 | Hardcaml Linux CI, run `48085480752` on `b48b735` ([workflow](../.github/workflows/hardcaml.yaml)) | CI: OCaml build and Cyclesim, formal (Yosys 0.71+218, EQY), RTL-simulated | **PASS.** Job `harness` (2m7s): 438 Icarus checks, self Yosys 619/619 and EQY 110/110, proxy Yosys 545/545 and EQY 103/103, 8/8 mutants rejected in each. Job `hardcaml` (20m50s): OCaml 5.2 (5.2.1) build, 25 Cyclesim and 4 Score DSL tests, rendered scores equal the goldens, and `src/md2_line.v == emitted/md2_line_hc.v` with **278/278** `$equiv` cells, **8/8** mutants rejected and Linux native EQY **99/99** partitions proved, **0** warnings | Raw artifacts and full log in `data/raw/hardcaml_ci_48085480752/`. Covers the `md2_line` module only. The mutant checks on the emitted Verilog use the Yosys flow. The 0 warnings refers to the emitted-Verilog equivalence logs; the workflow itself reports a Node.js deprecation notice |
 | Local synthesis replica of LibreLane 3.1.0.dev8 step 06, `8b6f491` | synthesized (local Yosys 0.70+190, Liberty mapping, CI keep emulation) | **26,382 cells, 359,574.1632 µm²**, of which 62,999.5968 µm² (17.52%) is sequential. That is +865.8 µm² (+0.24%) over the 358,708.4 µm² 7-flop replica. `check` reports 0 problems. **2,462 physical `dlhrq_1` latches**, all named `*.u_l`, so the `{*u_l/D}` SDC exception covers 100% of them. This compares with 2,468 logical configuration bits: the 6 missing latches are `LINE.V5[7:5]` (`LCT_EN`, `LCT_MODE`) on lines 2 and 3, which the RTL ignores (`HAS_LCT = l < 2`), so lines 0/1 have 250 latches each and lines 2/3 have 247 | GDS-prep report; raw `data/raw/v5_yosys_replica_20261208/v5_11frz_final/`. Not a CI, placed or timed result. The v4 calibration of this replica showed −1.1% cell drift from ABC version differences |
 | Replicated `frz` tree, `8b6f491` | synthesized (same replica) | All **11** replicated freeze flops survive with distinct outputs. Q fanout: `c0` 47, `c1` 50, `th` 51, `units` 49, `ctl` 19, `mem` 57 (maximum), `out` 15, lines 0..3 5/4/7/3. The largest replica fanout was 215 with the 7-flop split. `frzd`, a separate flat flop and not a replica, has fanout 67 | `v5_11frz_final/frz_fanout.txt`; GDS-prep report §5 for the 7-flop figure. Fanout counts are pre-placement and do not show timing closure. The post-route result is in the CI row below |
 | SRAM power-grid view transform | calculated against the local PDK LEFs, checked against the LibreLane 3.1.0.dev8 source | The plugin opens all 64 (256x64) and 32 (512x32) shared `VDD!`/`VDDARRAY!` columns, and leaves 0 Metal4 `OBS` inside any corridor. Pinned LEF digests match | GDS-prep report §1. The GDS digest half was not exercised locally; CI run `47983099250` passed IR-drop connectivity with this view |
 | Interim physical results, `gds` CI run `47983099250` on `8b6f491` (LibreLane 3.1.0.dev8, IHP PDK `e73adb40`) | CI: STA, physical, IR-drop analysis | All 73 flow steps ran and wrote `final/`; **the run failed** on slow-corner setup. IR-drop analysis completes with VPWR and VGND fully connected: worst **0.219 mV** VPWR and **0.188 mV** VGND chip-wide (both at filler cells), and at most 0.074 / 0.080 mV on SRAM instance nodes. Netgen LVS clean, routing DRC **0**, antenna **0**, max slew and capacitance violations **0**, hold met in all corners. Setup at 16.667 ns: `nom_typ` **+4.221 ns** and `nom_fast` **+5.637 ns** met; `nom_slow` **−1.236 ns** with 12 violations (not met). **0** violations launch from `frz` or `frzd`. The **226** Magic overlap warnings all lie in SRAM macro `OBS`, none within 0.21 µm of SRAM Metal4 drawing (checked horizontally against the final GDS) | GDS-prep report §6; raw `data/raw/tt_gds_v5_ci_47983099250/`. One max-fanout violation on a clock-tree leaf (9 against 8). IR drop uses default source placement and activity. Magic and KLayout DRC did not run and `precheck` and `gl_test` were skipped. Results belong to this layout, built before the `src/config.json` change |
-| GDS CI run `48085480881` on `b48b735`, wire limit 0 (LibreLane 3.1.0rc1, Yosys 0.71, IHP PDK `e73adb40`) | CI: STA, physical, IR-drop analysis | **FAILED** at 60 MHz (16.667 ns). Slow 1.08 V / 125 °C setup worst slack **−1.229 ns**, TNS **−11.930 ns**, **30** violations (12 MOD2 `fired`, 18 `g_s[0].u.pos[7]`). Max-slew violations **2,221 / 247 / 69** (slow/typ/fast), and **15** SRAM `A_DOUT` max-cap violations (0.074–0.112 pF against 0.064 pF). Netgen LVS clean, detailed routing **0 DRC in 10 iterations**, IR drop **0.480 mV VPWR / 0.192 mV VGND**, standard-cell area **488,395 µm² (51.84%)** | GDS-prep report §7; raw `data/raw/tt_gds_v5_ci_48085480881/`. Tiny Tapeout `precheck` and `gl_test` were skipped. The LibreLane and Yosys versions also changed between runs |
+| GDS CI run `48085480881` on `b48b735`, `GRT_DESIGN_REPAIR_MAX_WIRE_LENGTH: 0` (LibreLane 3.1.0rc1, Yosys 0.71, IHP PDK `e73adb40`) | CI: STA, physical, IR-drop analysis | **FAILED** at 60 MHz (16.667 ns). Slow 1.08 V / 125 °C setup worst slack **−1.229 ns**, TNS **−11.930 ns**, **30** violations (12 MOD2 `fired`, 18 `g_s[0].u.pos[7]`). Max-slew violations **2,221 / 247 / 69** (slow/typ/fast), and **15** SRAM `A_DOUT` max-cap violations (0.074–0.112 pF against 0.064 pF). Netgen LVS clean, detailed routing **0 DRC in 10 iterations**, IR drop **0.480 mV VPWR / 0.192 mV VGND**, standard-cell area **488,395 µm² (51.84%)** | GDS-prep report §7; raw `data/raw/tt_gds_v5_ci_48085480881/`. Tiny Tapeout `precheck` and `gl_test` were skipped. The LibreLane and Yosys versions also changed between runs |
+
+### Option B Hardcaml Linux CI
+
+Run [`48204384955`](https://github.com/brentius/metronome/actions/runs/48204384955) passed in **4m53s** at `7784a2f`.
+OCaml 5.2.1 and Hardcaml v0.17.0 built the twin using Dune 3.25.0, passed **25 Cyclesim** and **4 Score DSL tests**,
+and emitted Verilog and matching Score goldens. Linux Yosys 0.71+218 and native EQY from OSS CAD Suite 2026-12-08
+proved the line-unit comparisons below. [Hardcaml CI report](../data/processed/hardcaml_20261207/report.md#option-b-linux-ci-48204384955-2026-12-09)
+
+| Mode | Yosys cells proved | EQY partitions proved | Positive EQY warnings | Yosys mutants rejected |
+|---|---:|---:|---:|---:|
+| Self | 610/610 | 112/112 | 0 | 8/8 |
+| Proxy | 536/536 | 105/105 | 0 | 8/8 |
+| Newly emitted Hardcaml Verilog | **272/272** | **104/104** | 0 | 8/8 |
+
+Icarus `directed_tb` reported **438 checks, 0 errors**. `check_scores.py` passed for the checked-in and emitted UART,
+SPI and HDLC scores. The self-EQY negative control found three counterexamples for `ignore_tmmask`. The workflow logs
+include a Node.js deprecation notice. Tiny Tapeout [RTL `test` `48204384925`](https://github.com/brentius/metronome/actions/runs/48204384925)
+and [datasheet `docs` `48204385064`](https://github.com/brentius/metronome/actions/runs/48204385064) also passed on `7784a2f`.
+
+### Option B routed physical checks
+
+In [GDS CI `48204384969`](https://github.com/brentius/metronome/actions/runs/48204384969) at `7784a2f`, the `gds`
+(`147964455781`), `precheck` (`148019985073`) and `gl_test` (`148019985319`) jobs **passed**. Precheck passed
+**10/10** checks with **0 SG13CMOS5L DRC items**. The gate smoke test reported `PASS=1` and **159,376.958 ns** of
+simulation. The workflow concluded `failure` because the optional `viewer` job (`148019985054`) received HTTP
+404 from GitHub Pages, which was disabled. [GDS-prep report §8](../data/processed/v5_gds_prep_20261207/report.md#8-option-b-passing-ci-gds-run-48204384969-sign-off-metrics-2026-12-09)
+
+Extracted STA used LibreLane 3.1.0rc1 and IHP-Open-PDK `e73adb40` at **16.667 ns** (nominal **60 MHz**).
+All three corners had **0 setup, hold, max-capacitance and max-fanout violations**, and all **12 MOD2 `fired`** and
+**12 S0 `pos`** endpoints had positive slack. The `{*u_l/D}` exception resolved to **2,462** latch D pins under
+the configuration-write spacing assumption (A3). [Final metrics](../data/raw/tt_gds_v5_ci_48204384969/GDS_logs/runs/wokwi/final/metrics.json)
+
+| Corner | Worst setup slack (ns) | Worst hold slack (ns) | Max-slew violations |
+|---|---:|---:|---:|
+| Slow | +0.428118 | +0.518833 | 14 |
+| Typical | +4.698766 | +0.225774 | 8 |
+| Fast | +5.926480 | +0.051899 | 8 |
+
+- **STA slew caveat.** Eight violations are common to all corners on `u_dmem.u_sram/A_BM[31:24]`, and six
+  additional slow-corner violations are on standard-cell pins. The flow bypassed the slew checker for these
+  corners via `MAX_SLEW_VIOLATION_CORNERS=[""]`.
+- **Magic extraction caveat.** The run reported **226** illegal overlaps involving SRAM LEF obstructions under PDN
+  straps. `ERROR_ON_ILLEGAL_OVERLAPS=false` let the flow continue. Detailed routing reported **0 DRC** and
+  **0 antenna violations**. Netgen LVS reported `Circuits match uniquely`. Independent Tiny Tapeout KLayout DRC
+  checked the published GDS.
+- **Area and estimated power.** **528,743 µm²** standard-cell area, **56.1244%** standard-cell utilization,
+  **65.7873%** total utilization, **90,409** instances. Worst static rail drops were **0.41123 mV VPWR** and
+  **0.168218 mV VGND**. The typical power estimate was **9.795 mW** under the flow's activity assumptions.
+- **Artifact identity.** `final/` and `tt_submission/` copies are byte-identical for the netlist
+  (`20492b73f26e1cfdf0b5e864c66e866f95a768966aa4a6262cd6dc8e6983c6dd`) and GDS
+  (`30a358fb53cfd7cad7ee57795e15381e01a047dbc027602bff734aafc79ee5ed`).
+  [Artifact SHA-256 manifest](../data/raw/v5_rtl_eq_netlist_20261209/ci_artifacts.sha256)
+
+### Option B routed simulation, CDC and equivalence
+
+- **Routed simulation against `metronome2`.** **38/38** primary runs passed with **0 mismatches across 1,058,427
+  compared cycles**. Zero delay contributed 11/11 runs and 312,321 cycles. Typical, slow and fast SDF each
+  contributed 9/9 runs and 248,702 cycles. Three fresh-process USB-FS SDF replays matched the corresponding
+  batched captures byte for byte and are outside the primary totals. The zero-delay pad traces decoded in
+  sigrok-cli as USB DATA0 `FF FF 00 05`, CAN `0x2A3` with `00 78`, and NEC address `0x59/0xA6` with command
+  `0x16/0xE9` on a **75×** time-stretched VCD. [Routed GL/SDF report](../data/processed/v5_gl_sdf_20261209/report.md)
+- **Icarus SDF limits (A4/A5).** The testbench zero-initializes the behavioural SRAM arrays. The converted SDF
+  retains top-port interconnect and standard-cell path delays, omits SRAM timing and internal cell-to-cell
+  `INTERCONNECT`, and yields **4,076** expected unsupported `TIMINGCHECK` warnings per annotation. The checker
+  compares settled pin samples, so sub-cycle behaviour outside the sampling point is outside its scope.
+  [Annotation limits](../data/processed/v5_gl_sdf_20261209/report.md#icarus-annotation-and-a4-limits)
+- **Routed CDC.** `cdc_check.py` found **16/16** two-stage input synchronizers, **2** raw-reset sinks, **32**
+  waivers traced to AND gates driven by synchronized reset, and **0** exceptions. This is a structural analysis.
+  [Post-route CDC report](../data/processed/v5_rtl_eq_netlist_20261209/report.md#1-routed-input-and-reset-cdc)
+- **Routed formal scope.** SAT induction proved **34/34** reset and input-synchronizer bits, the replay of
+  **4/4** EQY-generated partitions passed, and a swapped-bit negative control generated a counterexample.
+  **Whole-chip RTL-to-routed-netlist equivalence is inconclusive.** The mapped Yosys run timed out at **300 s**,
+  and EQY stopped during partitioning with Windows stack overflow `0xC00000FD`.
+  [Post-route equivalence report](../data/processed/v5_rtl_eq_netlist_20261209/report.md#3-proof-results)
 
 ### Lean proofs of v5 pin-level behaviour
 
@@ -87,15 +164,10 @@ designs with SRAM memories or clock gates. RTL-to-model fidelity rests on the ge
 
 ### Pending for Metronome v5.0
 
-| Item | What would settle it |
+| Item | Status |
 |---|---|
-| Option B `nom_slow` setup closure at 60 MHz | Routed `gds` CI and STA on Option B at a 16.667 ns period |
-| Tiny Tapeout `precheck` (full-GDS DRC/LVS) | Passing precheck on the Option B layout |
-| Routed `gl_test` and SDF simulation | Tiny Tapeout GL smoke test and SDF lockstep on the routed Option B netlist |
-| Post-GDS `rtl_eq_netlist` | Equivalence proof against the routed Option B netlist, including EQY alias matching for renamed configuration cells |
-| Option B Hardcaml Linux CI | Compile OCaml, run `dune runtest` and prove equivalence against the newly emitted `md2_line_hc.v` |
-| Option B v4 regression and nominal NEC reruns | Rerun the four v4 suites and `V5_NEC_NOMINAL=1` on Option B. The earlier `8b6f491` and `b48b735` results are above |
-| Silicon and RP2350 board bring-up | Measurements on hardware |
+| Whole-chip RTL-to-routed-netlist equivalence | **Inconclusive**. Extracted reset and synchronizer cones proved. The full mapped run and partitioning remain open. |
+| Silicon and RP2350 board bring-up | **Pending**. Fabricated silicon and RP2350 demo-board measurements are pending. The competition submission deadline is 2027-01-18. |
 
 ## Metronome v4 qualification
 
@@ -205,7 +277,7 @@ tree (Track A bundle, uncommitted). r4b physical evidence does **not** cover the
 | A1 | **Input synchroniser latency.** A level on a raw input in cycle t is `PIN` in t+2 (two flops, `s1`,`s2`); an edge needs `sp` (t+3). Pad, board and RP2350 skew are not modelled. | every input-reacting claim (UART/SPI/I2C receive, listener, live-pin tables) |
 | A2 | **Clock.** Nominal 60 MHz, 16.667 ns; r4b slow-corner STA passes at that period (setup +2.284 ns). Tolerance of the supplied clock (RP2350 PLL/jitter) is not measured; protocol-rate claims scale with the real clock. | all rate claims, STA |
 | A3 | **Configuration-write spacing (D24).** No two configuration writes in consecutive cycles; SPI gives >= 128 cycles per byte at SCK = clk/16 by construction (`image.min_write_gap_cycles`). `src/project.sdc` has a 2-cycle multicycle path to the latch D pins valid only under this rule. A write in the two cycles after `rst_q` rises is ignored. The host loader contract (section 4, row L1) enforces the rest in software. | latch write path, loader |
-| A4 | **SDF limits.** SRAM and interconnect not annotated, TIMINGCHECKs not enforced in Icarus, pins sampled 8 ns after the edge; supplemental, not signoff. | all SDF rows |
+| A4 | **SDF limits.** SRAM timing and internal cell-to-cell interconnect are omitted from the v5 SDF replay. Icarus skips TIMINGCHECK enforcement. Pins are sampled 8 ns after the rising edge. See the run-specific annotation limits. | all SDF rows |
 | A5 | **Memory power-up.** Lockstep, gate-level and the ISA sweep zero the SRAM arrays at time 0; silicon powers up unknown. The compiled-program BMC does **not** assume zero (program words are written in full; data RAM and unreached program words are unconstrained). | lockstep, GL, sweep |
 | A6 | **Preload equivalence (BMC and sweep only).** The formal/sweep builds replace `md2_cfg_bank` by a constant equal to what the image writes (after `rst_q` release) and `md2_host` by a write sequencer that issues the image's non-configuration writes on the same internal bus; reads/SPI framing are not modelled. Latch write path and SPI framing have their own evidence (rows R4, R5). | rows F1-F3, S1 |
 | A7 | **Lockstep stimulus.** Programs and configuration load through the real SPI pins at clk/16 in lockstep and GL rows; peer feedback for protocol benches uses the previous cycle's reference outputs. | lockstep, campaign |
