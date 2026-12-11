@@ -69,7 +69,8 @@ cd lean && lake build && cd ..                              # Lean proofs (first
 The `.gitignore` keeps these out of the public repository on purpose:
 
 - Most of `data/` (raw and processed evidence; a few archived runs are tracked). Reports the README marks with ¹
-  live there. `data/raw` is about 19 GB.
+  live there. Regenerable bulk (layout databases, compiled simulations) was pruned on 2026-12-11; the rule and a
+  manifest are in `data/processed/raw_prune_20261211/` on the authoring machine.
 - `build/` (scratch workspaces, PDK and vendor downloads, archived tarballs).
 - Local planning records under `BOTS/`.
 - Credentials (RunPod API key, Jupyter token).
