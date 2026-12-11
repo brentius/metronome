@@ -37,7 +37,7 @@ if str(HERE) not in sys.path:
 import vcd_export as vx  # noqa: E402
 
 ROOT = vx.ROOT
-SIGROK = Path(os.environ.get("SIGROK_CLI", r"C:\Users\b_yee23\tools\sigrok-cli\sigrok-cli.exe"))
+SIGROK = Path(os.environ.get("SIGROK_CLI", str(Path.home() / "tools" / "sigrok-cli" / "sigrok-cli.exe")))
 INPUT = f"vcd:downsample={vx.CYCLE_PS}"          # one sigrok sample per chip cycle (~59.9988 MS/s)
 BENIGN_STDERR = ("sr: input/vcd: Suspiciously low", "sr: input/vcd: Suggest higher downsample")
 LINE = re.compile(r"^(\d+)-(\d+) ([a-z0-9_\-]+)-\d+: ([^:]+): (.*)$")

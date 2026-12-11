@@ -1,6 +1,6 @@
 """Yosys area of a Metronome RTL tree (v2 baseline or v3) with the IHP sg13cmos5l typical library.
 
-    . C:/Users/b_yee23/tools/oss-cad-suite/environment.ps1      (Yosys on PATH)
+    . $env:USERPROFILE/tools/oss-cad-suite/environment.ps1      (Yosys on PATH)
     python sim/numerics/v3_area/area_v3.py --src src --log data/raw/v3_rtl_20261116/area_v3.log
     python sim/numerics/v3_area/area_v3.py --src <baseline copy of src> --log .../area_v2_baseline.log
 

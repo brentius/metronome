@@ -24,8 +24,8 @@ Capture-IR loads `0001`. IR and DR shift LSB first. The falling-phase thread lat
 The test requires Python 3.12 or later, pytest, OpenOCD with `remote_bitbang`, and Icarus Verilog (`iverilog` and `vvp`). From the repository root on the project’s Windows machine, use PowerShell.
 
 ```powershell
-$env:PATH = "C:\Users\b_yee23\tools\oss-cad-suite\bin;C:\Users\b_yee23\tools\oss-cad-suite\lib;$env:PATH"
-$env:VERILATOR_ROOT = 'C:\Users\b_yee23\tools\oss-cad-suite\share\verilator'
+$env:PATH = "$env:USERPROFILE\tools\oss-cad-suite\bin;$env:USERPROFILE\tools\oss-cad-suite\lib;$env:PATH"
+$env:VERILATOR_ROOT = "$env:USERPROFILE\tools\oss-cad-suite\share\verilator"
 python -m pytest code/tests/openocd -v
 ```
 

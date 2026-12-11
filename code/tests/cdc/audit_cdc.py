@@ -624,7 +624,7 @@ def yosys_bin() -> str:
     exe = shutil.which("yosys")
     if exe:
         return exe
-    suite = Path(os.environ.get("OSS_CAD_SUITE", r"C:\Users\b_yee23\tools\oss-cad-suite"))
+    suite = Path(os.environ.get("OSS_CAD_SUITE", str(Path.home() / "tools" / "oss-cad-suite")))
     for candidate in (suite / "bin/yosys.exe", suite / "bin/yosys"):
         if candidate.exists():
             return str(candidate)

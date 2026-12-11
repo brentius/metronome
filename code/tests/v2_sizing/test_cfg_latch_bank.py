@@ -13,7 +13,7 @@ from cocotb_tools.runner import get_results, get_runner
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 RTL = ROOT / "sim" / "numerics" / "v2_sizing" / "rtl"
-OSS = Path(os.environ.get("OSS_CAD_SUITE", r"C:\Users\b_yee23\tools\oss-cad-suite"))
+OSS = Path(os.environ.get("OSS_CAD_SUITE", str(Path.home() / "tools" / "oss-cad-suite")))
 TESTS = ["test_reset_clears", "test_single_write_only_its_byte", "test_spaced_writes", "test_consecutive_write_flagged",
          "test_write_in_reset_release_cycle_ignored", "test_out_of_range_ignored", "test_latency"]
 DUTS = {"cfg_latch_bank": ["cells_behav.v", "cfg_latch_bank.v"], "cfg_flop_bank": ["cfg_flop_bank.v"]}

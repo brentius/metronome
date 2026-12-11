@@ -14,7 +14,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 RTL = ROOT / "src"
 GEN = RTL
-OSS = Path(os.environ.get("OSS_CAD_SUITE", r"C:\Users\b_yee23\tools\oss-cad-suite"))
+OSS = Path(os.environ.get("OSS_CAD_SUITE", str(Path.home() / "tools" / "oss-cad-suite")))
 BUILD = HERE / "sim_build"
 
 TESTS = ["test_host_registers", "test_program_load", "test_toggle_every_beat", "test_beatgen_rate_and_taps",

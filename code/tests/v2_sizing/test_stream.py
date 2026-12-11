@@ -12,7 +12,7 @@ from cocotb_tools.runner import get_results, get_runner
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 SRC = ROOT / "sim" / "numerics" / "v2_sizing" / "rtl" / "md2_stream.v"
-OSS = Path(os.environ.get("OSS_CAD_SUITE", r"C:\Users\b_yee23\tools\oss-cad-suite"))
+OSS = Path(os.environ.get("OSS_CAD_SUITE", str(Path.home() / "tools" / "oss-cad-suite")))
 BUILD = HERE / "sim_build_stream"
 
 TESTS = ["test_tx_unaligned", "test_tx_longer_all_alignments", "test_rx_flush", "test_rx_stops_at_end_and_flush_empty",

@@ -6,7 +6,7 @@ param(
   [Parameter(Mandatory = $true)] [string] $Exe,
   [string] $CmdLine = ""
 )
-$env:PATH = "C:\Users\b_yee23\tools\oss-cad-suite\bin;C:\Users\b_yee23\tools\oss-cad-suite\lib;$env:USERPROFILE\.elan\bin;$env:PATH"
+$env:PATH = "$env:USERPROFILE\tools\oss-cad-suite\bin;$env:USERPROFILE\tools\oss-cad-suite\lib;$env:USERPROFILE\.elan\bin;$env:PATH"
 $names = @('lean', 'lake', 'clang', 'leanc', 'ld', 'ld.lld')
 $out = "$Log.out"
 $err = "$Log.err"

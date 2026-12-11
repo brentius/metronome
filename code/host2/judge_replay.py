@@ -35,7 +35,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OSS = Path(os.environ.get("OSS_CAD_SUITE", r"C:\Users\b_yee23\tools\oss-cad-suite"))
+OSS = Path(os.environ.get("OSS_CAD_SUITE", str(Path.home() / "tools" / "oss-cad-suite")))
 EVIDENCE_MODEL = "cycle-model simulated"
 EVIDENCE_RTL = "full-chip Icarus RTL + cycle-model lockstep"
 BUILTIN = "built-in pin decoder"

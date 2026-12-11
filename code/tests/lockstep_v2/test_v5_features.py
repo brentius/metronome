@@ -54,8 +54,8 @@ HALF = 8                                   # SCK = clk/16
 CYCLE_PS = 16667                           # 60 MHz
 RAW = Path(os.environ.get("V5_DEMOS_RAW_DIR", ROOT / "data" / "raw" / "v5_demos_20261207"))
 BUILD = HERE / "sim_build_v5_features"
-SIGROK = Path(os.environ.get("SIGROK_CLI", r"C:\Users\b_yee23\tools\sigrok-cli\sigrok-cli.exe"))
-OSS = Path(os.environ.get("OSS_CAD_SUITE", r"C:\Users\b_yee23\tools\oss-cad-suite"))
+SIGROK = Path(os.environ.get("SIGROK_CLI", str(Path.home() / "tools" / "sigrok-cli" / "sigrok-cli.exe")))
+OSS = Path(os.environ.get("OSS_CAD_SUITE", str(Path.home() / "tools" / "oss-cad-suite")))
 CTRL = HM["CTRL_BASE"]
 DATA = HM["DATA_BASE"]
 TX_BASE, RX_BASE = 0x100, 0x400

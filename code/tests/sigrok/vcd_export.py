@@ -39,7 +39,7 @@ from metronome2.chip import Chip  # noqa: E402
 
 CYCLE_PS = 16667
 BRIDGE = "uart_spi_bridge"
-OSS = Path(os.environ.get("OSS_CAD_SUITE", r"C:\Users\b_yee23\tools\oss-cad-suite"))
+OSS = Path(os.environ.get("OSS_CAD_SUITE", str(Path.home() / "tools" / "oss-cad-suite")))
 
 
 @dataclass(frozen=True)

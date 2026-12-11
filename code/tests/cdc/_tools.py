@@ -8,8 +8,8 @@ from pathlib import Path
 
 def suite_dir() -> Path | None:
     candidates = [os.environ.get("OSS_CAD_SUITE"),
-                  r"C:\Users\b_yee23\tools\oss-cad-suite",
-                  "/opt/oss-cad-suite", "/usr/local/oss-cad-suite", "/c/Users/b_yee23/tools/oss-cad-suite"]
+                  str(Path.home() / "tools" / "oss-cad-suite"),
+                  "/opt/oss-cad-suite", "/usr/local/oss-cad-suite"]
     for candidate in candidates:
         if candidate and (Path(candidate) / "bin").is_dir():
             return Path(candidate)

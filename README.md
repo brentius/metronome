@@ -109,7 +109,7 @@ not in a fresh clone.
 | Path | Contents |
 |---|---|
 | [info.yaml](info.yaml), [src/](src/), [test/](test/), [docs/info.md](docs/info.md) | Tiny Tapeout submission view: RTL (`tt_um_brentius_metronome`), the template cocotb smoke test and the datasheet page |
-| [wiki/](wiki/) | Specification ([SPEC_V2](wiki/SPEC_V2.md), [Score language](wiki/SPEC_V2_SCORE.md)), [ISA tables](wiki/ISA_TABLES_V2.md), [architecture](wiki/ARCHITECTURE.md), [verification](wiki/VERIFICATION.md), [evidence](wiki/EVIDENCE.md), [protocol library](wiki/PROTOCOL_LIBRARY.md) |
+| [wiki/](wiki/) | Specification ([SPEC_V2](wiki/SPEC_V2.md), [Score language](wiki/SPEC_V2_SCORE.md)), [ISA tables](wiki/ISA_TABLES_V2.md), [architecture](wiki/ARCHITECTURE.md), [verification](wiki/VERIFICATION.md), [evidence](wiki/EVIDENCE.md), [protocol library](wiki/PROTOCOL_LIBRARY.md), [developer setup](wiki/DEV_SETUP.md) |
 | [code/md2/](code/md2/) | Single source of truth for the machine tables (`machine.py`), generating `machine.json`, the Verilog maps and ISA_TABLES_V2 |
 | [sim/reference/metronome2/](sim/reference/metronome2/) | Cycle-exact Python reference model (`Chip`) |
 | [code/host2/](code/host2/) | Host toolchain: assembler and loader (`metronome2_tools`, including v5 table builders), transcription and learner firmware, examples, [judge_replay.py](code/host2/judge_replay.py) |

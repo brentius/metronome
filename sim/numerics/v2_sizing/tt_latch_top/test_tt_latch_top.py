@@ -18,7 +18,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[3]
 RTL = HERE.parent / "rtl"
 BUILD = ROOT / "code" / "tests" / "v2_sizing" / "sim_build_tt_latch_top"
-OSS = Path(os.environ.get("OSS_CAD_SUITE", r"C:\Users\b_yee23\tools\oss-cad-suite"))
+OSS = Path(os.environ.get("OSS_CAD_SUITE", str(Path.home() / "tools" / "oss-cad-suite")))
 
 
 async def cmd(dut, data, mode):
