@@ -1,0 +1,5 @@
+- [Jane Street ASIC competition brief](jane-street-asic-competition-brief.md) — source URL, 2027-01-18 deadline, area/pin/clock constraints, judging criteria
+- [Architecture judge role](architecture-judge-role.md) — propose and judge instead of interviewing; Ethernet first, no stream pipeline, user likes fabric
+- [Follow rules, start from TT template](follow-competition-rules-template.md) — re-read blog rules; build inside ttihp-verilog-template; no improvised structure/flow
+- [Local OSS CAD Suite](local-oss-cad-suite.md) — Yosys/Icarus/cocotb at C:\Users\b_yee23\tools\oss-cad-suite; dot-source environment.ps1
+- [Delegate model speed preference](delegate-model-speed-preference.md) — user prefers Sonnet/GPT over DeepSeek for long delegate work (speed); AGENTS.md default is DeepSeek
